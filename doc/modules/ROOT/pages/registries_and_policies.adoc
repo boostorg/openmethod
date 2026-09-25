@@ -177,6 +177,14 @@ own:
 include::example$mixed_registries.cpp[tag=nodes]
 ----
 
+That registry has methods of its own. `value` evaluates a node, and takes
+nothing but nodes, so it is an ordinary single-registry method:
+
+[source,c++]
+----
+include::example$mixed_registries.cpp[tag=value]
+----
+
 The output formats use the standard RTTI, and are registered in the default
 registry:
 
@@ -200,8 +208,9 @@ registry may be any registry - it holds the method and its dispatch table, and
 need not be one that its parameters carry.
 
 A parameter that dispatches in another registry takes a slot in the v-tables of
-that registry, which the method's registry fills. The parameter's registry must
-therefore be initialized first:
+that registry, beside the slots of the methods that registry holds itself, and
+the method's registry fills it. The parameter's registry must therefore be
+initialized first:
 
 [source,c++]
 ----
@@ -216,12 +225,15 @@ v-tables, and the method's registry has to be initialized again as well.
 Consequently, two registries cannot each have a method with a parameter that
 dispatches in the other: neither can be initialized first.
 
-Calls work as usual:
+Calls work as usual - `render` dispatching in both registries at once, `value`
+in `node_registry` alone:
 
 [source,c++]
 ----
 include::example$mixed_registries.cpp[tag=call]
 ----
+
+This prints `1 2 + 3 + = 6`, then `((1 + 2) + 3) = 6`.
 
 The type ids of different registries cannot be compared. Two registries may
 give the same id to different classes, or, with different `rtti` policies, ids
