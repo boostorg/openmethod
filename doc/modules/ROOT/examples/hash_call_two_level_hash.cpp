@@ -5,19 +5,30 @@
 
 // clang-format off
 
-// tag::content[]
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/policies/two_level_hash.hpp>
 
 using namespace boost::openmethod;
 
-struct hashed_registry
+// tag::content[]
+struct custom_registry
     : default_registry::with<policies::two_level_hash<>> {};
-
-auto hash_of(type_id type) -> std::size_t {
-    return policies::two_level_hash<>::fn<hashed_registry>::hash(type);
-}
 // end::content[]
+
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+virtual_ptr<Animal, custom_registry> sink;
+
+void construct(Animal& snoopy) {
+    // tag::content[]
+    virtual_ptr<Animal, custom_registry> animal = snoopy;
+    // end::content[]
+    sink = animal;
+}
 
 int main() {
 }
