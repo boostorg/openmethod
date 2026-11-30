@@ -13,13 +13,24 @@ using namespace boost::openmethod;
 #if BOOST_OPENMETHOD_HAS_PEXT
 
 // tag::content[]
-struct hashed_registry
+struct custom_registry
     : default_registry::with<policies::minimal_cover_hash<>> {};
-
-auto hash_of(type_id type) -> std::size_t {
-    return policies::minimal_cover_hash<>::fn<hashed_registry>::hash(type);
-}
 // end::content[]
+
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+virtual_ptr<Animal, custom_registry> sink;
+
+void construct(Animal& snoopy) {
+    // tag::content[]
+    virtual_ptr<Animal, custom_registry> animal = snoopy;
+    // end::content[]
+    sink = animal;
+}
 
 #endif
 

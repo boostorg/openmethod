@@ -5,15 +5,24 @@
 
 // clang-format off
 
-// tag::content[]
 #include <boost/openmethod.hpp>
 
 using namespace boost::openmethod;
 
-auto hash_of(type_id type) -> std::size_t {
-    return policies::fast_perfect_hash::fn<default_registry>::hash(type);
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+virtual_ptr<Animal> sink;
+
+void construct(Animal& snoopy) {
+    // tag::content[]
+    virtual_ptr<Animal> animal = snoopy;
+    // end::content[]
+    sink = animal;
 }
-// end::content[]
 
 int main() {
 }
