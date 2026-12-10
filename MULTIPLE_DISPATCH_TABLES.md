@@ -420,9 +420,9 @@ group 1/2 mask 1101            <- axis 1, group 2: Taxi
 ### Step 5: select the overrider for a cell
 
 The candidates of a cell are the overriders whose bit survived. Among them,
-`select_dominant_overriders` keeps those not dominated by another candidate,
-where `is_more_specific(a, b)` holds when `a`'s class is derived from `b`'s in
-at least one position and derived from or equal to it in every other:
+`select_overrider` looks for one more specific than all the others, where
+`is_more_specific(a, b)` holds when `a`'s class is derived from `b`'s in at
+least one position and `b`'s is derived from `a`'s in none:
 
 ```c++
 auto is_more_specific(const overrider* a, const overrider* b) -> bool {
@@ -438,14 +438,32 @@ auto is_more_specific(const overrider* a, const overrider* b) -> bool {
 ```
 
 This is the same rule as C++ overload resolution restricted to derived-to-base
-conversions: better in one position, no worse in any. It is a strict partial
-order, and the elimination loop leaves its maximal elements. Then:
+conversions: better in one position, not worse in any. A position where the
+two classes are unrelated counts for neither, as a conversion to one of two
+unrelated bases is no better than a conversion to the other.
+
+That makes the relation non-transitive. Take `E` deriving from `B` and `D`,
+`D` from `C`, `B` and `C` unrelated, and the candidates p `(B, E, B)`, q
+`(D, B, B)` and s `(C, E, E)` for the arguments `(E, E, E)`: s beats p, p beats
+q, but s and q are incomparable - q is better in the first position, s in
+the other two. Overload resolution calls this ambiguous: no candidate is
+better than all the others. A round of pairwise elimination would let p
+remove q and s remove p, and leave s alone; and with s registered first it
+would leave s and q, an ambiguity. The result would depend on the order of
+registration.
+
+So `build_dispatch_tables` first computes, for each method, a matrix
+`dominates[i][j]` = `is_more_specific(overrider i, overrider j)`, and
+`select_overrider` tests each candidate against all the others: `i` wins if
+the cell's candidate mask, minus `i`, is a subset of `dominates[i]`. At most
+one candidate can pass, since the relation is asymmetric. Then:
 
 - No candidate at all: the cell is `not_implemented`. Its `pf` is the
   `fn_not_implemented` stub, so a call landing there raises `no_overrider`.
-- Exactly one survivor: that is the cell.
-- More than one survivor: the cell is `ambiguous`, whose `pf` is the
-  `fn_ambiguous` stub, unless the `n2216` option is on (below).
+- A candidate more specific than all the others: that is the cell.
+- No candidate more specific than all the others: the cell is `ambiguous`,
+  whose `pf` is the `fn_ambiguous` stub, unless the `n2216` option is on
+  (below).
 
 The matrix example from the documentation's ambiguity section shows the two
 error cells. With overriders #0 `(Matrix, SparseMatrix)` and #1
@@ -463,10 +481,10 @@ one has `11`: both apply, neither dominates.
 ### Step 6: the `next` pointer
 
 When a cell has a unique winner `w`, the same pass computes what `next` should
-call from inside `w`. The winner is removed from the candidates and the
-selection runs again on what is left; the result, or `not_implemented` when
-nothing is left, or `ambiguous` when several survive, is stored in
-`w->next`. `write_global_data` later copies its `pf` into the static
+call from inside `w`. The selection runs again on the candidates `w` is more
+specific than, `mask & dominates[w]`; the result, or `not_implemented` when
+there are none, or `ambiguous` when none is more specific than all the
+others, is stored in `w->next`. `write_global_data` later copies its `pf` into the static
 `method::next<Function>` that `BOOST_OPENMETHOD_OVERRIDE`'s `next` refers to.
 
 `next` is stored per overrider, not per cell, and the loop overwrites it
@@ -486,12 +504,14 @@ An overrider that wins no cell is never entered through the method, and its
 With `initialize(n2216{})`, an ambiguous cell is resolved instead of being
 made an error, following N2216's rules: if the method's return type is a
 registered class (in which case every overrider's is, or `augment_methods`
-would have reported `missing_class`), the survivors whose return type is a
-base of another survivor's are dropped; whichever survivors remain, the last
-one in overrider order is picked. The pick is unspecified but stable across
-runs, as the option's documentation says. The cell still counts as ambiguous
-in the report, and the trace marks it `(ambiguous)`. In the matrix example the
-bottom-right cell becomes #1.
+would have reported `missing_class`), the maximal candidates - those no other
+candidate is more specific than, or all of them if, the relation not being
+transitive, they beat each other in a cycle - whose return type is a base of
+another's are dropped; whichever remain, the last one in overrider order is
+picked. The pick is unspecified but stable across runs, as the option's
+documentation says. Unless the return types left only one, the cell still
+counts as ambiguous in the report, and the trace marks it `(ambiguous)`. In
+the matrix example the bottom-right cell becomes #1.
 
 Under `n2216` the argument of step 6 no longer holds: the winner is one of
 several maximal candidates, the other maximal candidates can differ from
