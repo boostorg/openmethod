@@ -408,6 +408,10 @@ struct overrider_info : static_list<overrider_info>::static_link {
     type_id return_type; // for N2216 disambiguation
     type_id type;        // of the function, for trace
     void (**next)();
+    // For a multi-method: what to store in `*next` when the next overrider
+    // depends on the arguments, and where to put the offset it reads.
+    void (*next_dispatch)();
+    std::ptrdiff_t* next_offset;
     type_id *vp_begin, *vp_end;
     void (*pf)();
     // Set by BOOST_OPENMETHOD_INLINE_OVERRIDE (see the Inline template
