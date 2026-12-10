@@ -323,6 +323,11 @@ struct generic_compiler {
     struct overrider {
         detail::overrider_info* info = nullptr;
         overrider* next = nullptr;
+        // The `next` of each cell, when it is not the same in all of them.
+        std::vector<const overrider*> next_table;
+        // The distance from the dispatch table to `next_table` in the
+        // dispatch data.
+        std::ptrdiff_t next_offset = 0;
         std::vector<class_*> vp;
         class_* covariant_return_type = nullptr;
         void (*pf)();
@@ -1691,6 +1696,19 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
             all = ~all;
             build_dispatch_table(m, dims - 1, groups.end() - 1, all, true);
 
+            for (auto& overrider : m.overriders) {
+                if (!overrider.next_table.empty()) {
+                    // With a single virtual parameter, an overrider is more
+                    // specific than another only if its class derives from
+                    // the other's, so its `next` is the same everywhere.
+                    BOOST_ASSERT(m.arity() > 1);
+                    overrider.next_table.resize(
+                        m.dispatch_table.size(), overrider.next);
+                    ++tr << "next of #" << overrider.spec_index
+                         << " depends on the arguments\n";
+                }
+            }
+
             if (m.arity() > 1) {
                 indent _(tr);
                 m.report.cells = 1;
@@ -1785,37 +1803,43 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
                 }
 
                 tr << "\n";
+            }
 
-                // -------------------------------------------------------------
-                // next: the best of the candidates the overrider is more
-                // specific than.
+            // -----------------------------------------------------------------
+            // next, for every candidate, not only the winner: an overrider
+            // can be entered through another's `next`. It is the best of the
+            // candidates the overrider is more specific than. That can differ
+            // from one cell to another: a candidate it beats although they
+            // are unrelated in some position is not applicable in every cell
+            // it is. Then it gets a table of the same shape as the dispatch
+            // table.
 
-                auto rest = mask & m.dominates[overrider->spec_index];
+            auto cell = m.dispatch_table.size() - 1;
 
-                if (rest.none()) {
-                    ++tr << "no 'next'\n";
-                    overrider->next = &m.not_implemented;
-                } else {
-                    bool next_ambiguous;
-                    auto next_overrider =
-                        select_overrider(m, rest, next_ambiguous);
-                    overrider->next = next_overrider;
+            for (
+                auto i = mask.find_first(); i != bitvec::npos;
+                i = mask.find_next(i)) {
+                auto& candidate = m.overriders[i];
+                bool next_ambiguous;
+                auto next =
+                    select_overrider(m, mask & m.dominates[i], next_ambiguous);
 
-                    if (next_overrider == &m.ambiguous) {
-                        ++tr << "ambiguous 'next'\n";
-                    } else {
-                        ++tr << "-> #" << next_overrider->spec_index << " "
-                             << type_name(next_overrider->info->type)
-                             << " pf = " << next_overrider->info->pf;
+                if (&candidate == overrider) {
+                    ++tr << "next -> " << spec_name(m, next) << "\n";
+                }
 
-                        if (next_ambiguous) {
-                            tr << " (ambiguous)";
-                            // do not increment m.report.ambiguous, for same
-                            // reason
-                        }
+                if (!candidate.next) {
+                    candidate.next = next;
+                } else if (
+                    candidate.next_table.empty() && next != candidate.next) {
+                    // Every earlier cell that had the candidate had the same
+                    // `next`; the others are not reachable through it.
+                    candidate.next_table.assign(cell, candidate.next);
+                }
 
-                        tr << "\n";
-                    }
+                if (!candidate.next_table.empty()) {
+                    candidate.next_table.resize(cell + 1, candidate.next);
+                    candidate.next_table[cell] = next;
                 }
             }
         } else {
@@ -1857,7 +1881,13 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
         methods.begin(), methods.end(), std::size_t(0),
         [](std::size_t sum, const method& m) {
             // msvc doesn't like (auto sum, auto& m) (C2187), go figure...
-            return sum + m.dispatch_table.size();
+            sum += m.dispatch_table.size();
+
+            for (auto& overrider : m.overriders) {
+                sum += overrider.next_table.size();
+            }
+
+            return sum;
         });
     dispatch_data_size = std::accumulate(
         classes.begin(), classes.end(), dispatch_data_size,
@@ -1891,6 +1921,18 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
             gv_iter = std::transform(
                 m.dispatch_table.begin(), m.dispatch_table.end(), gv_iter,
                 [](auto spec) { return spec->pf; });
+
+            for (auto& overrider : m.overriders) {
+                if (overrider.next_table.empty()) {
+                    continue;
+                }
+
+                overrider.next_offset = gv_iter - m.gv_dispatch_table;
+                BOOST_ASSERT(gv_iter + overrider.next_table.size() <= gv_last);
+                gv_iter = std::transform(
+                    overrider.next_table.begin(), overrider.next_table.end(),
+                    gv_iter, [](auto spec) { return spec->pf; });
+            }
         }
     }
 
@@ -1903,7 +1945,12 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
              << "\n";
 
         for (auto& overrider : m.overriders) {
-            if (overrider.next) {
+            if (!overrider.next_table.empty()) {
+                ++tr << "#" << overrider.spec_index << " "
+                     << spec_name(m, &overrider)
+                     << " -> depends on the arguments, table at offset "
+                     << overrider.next_offset;
+            } else if (overrider.next) {
                 ++tr << "#" << overrider.spec_index << " "
                      << spec_name(m, &overrider) << " -> ";
 
@@ -2011,7 +2058,11 @@ void registry<Policies...>::compiler<Options...>::commit_global_data(
         }
 
         for (auto& overrider : m.overriders) {
-            if (overrider.next) {
+            if (!overrider.next_table.empty()) {
+                BOOST_ASSERT(overrider.info->next_dispatch);
+                *overrider.info->next = overrider.info->next_dispatch;
+                *overrider.info->next_offset = overrider.next_offset;
+            } else if (overrider.next) {
                 *overrider.info->next =
                     reinterpret_cast<void (*)()>(overrider.next->pf);
             }

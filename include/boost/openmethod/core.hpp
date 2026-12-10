@@ -2746,6 +2746,9 @@ class method<Id, ReturnType(Parameters...), Registry> :
     //! Return `true` if a next most specialized overrider after _Fn_ exists,
     //! and @ref next can be called without causing a @ref bad_call.
     //!
+    //! If the next overrider depends on the types of the arguments, return
+    //! `true`, although calling @ref next may still fail for some of them.
+    //!
     //! @par Requirements
     //!
     //! `Fn` must be a function that is an overrider of the method.
@@ -2758,8 +2761,15 @@ class method<Id, ReturnType(Parameters...), Registry> :
     //! The next most specialized overrider
     //!
     //! A pointer to the next most specialized overrider after `Fn`, i.e. the
-    //! overrider that would be called for the same tuple of virtual arguments
-    //! if `Fn` was not present. Set to `nullptr` if no such overrider exists.
+    //! most specialized of the overriders applicable to the arguments that
+    //! `Fn` is more specialized than. If there is none, or if none of them is
+    //! more specialized than all the others, it points to a function that
+    //! reports a @ref no_overrider or an @ref ambiguous_call error.
+    //!
+    //! Under multiple inheritance, which overrider that is may depend on the
+    //! arguments. Then `next<Fn>` points to a function that selects it from
+    //! the types of the arguments, the way the method itself does.
+    //!
     //! @par Requirements
     //!
     //! `Fn` must be a function that is an overrider of the method.
@@ -2872,17 +2882,19 @@ class method<Id, ReturnType(Parameters...), Registry> :
     auto resolve_uni(const ArgType& arg, const MoreArgTypes&... more_args) const
         -> detail::word;
 
+    // The two return the dispatch table cell, not its content: fn_next reads
+    // the cell at the same index in another table.
     template<typename MethodArgList, typename ArgType, typename... MoreArgTypes>
     auto resolve_multi_first(
         const ArgType& arg, const MoreArgTypes&... more_args) const
-        -> detail::word;
+        -> vptr_type;
 
     template<
         std::size_t VirtualArg, typename MethodArgList, typename ArgType,
         typename... MoreArgTypes>
     auto resolve_multi_next(
         vptr_type dispatch, const ArgType& arg,
-        const MoreArgTypes&... more_args) const -> detail::word;
+        const MoreArgTypes&... more_args) const -> vptr_type;
 
     template<typename... ArgType>
     FunctionPointer resolve(const ArgType&... args) const;
@@ -2904,6 +2916,17 @@ class method<Id, ReturnType(Parameters...), Registry> :
         detail::remove_virtual_<Parameters>... args) -> ReturnType;
     static BOOST_NORETURN auto fn_ambiguous(
         detail::remove_virtual_<Parameters>... args) -> ReturnType;
+
+    // When the overrider after `Fn` depends on the arguments, `next<Fn>`
+    // points to `fn_next<Fn>`, which finds the call's cell in the dispatch
+    // table and reads the overrider at `next_offset<Fn>` words from it, in a
+    // table of the same shape.
+    template<auto Fn>
+    static auto fn_next(detail::remove_virtual_<Parameters>... args)
+        -> ReturnType;
+
+    template<auto Fn>
+    static std::ptrdiff_t next_offset;
 
     template<
         auto Overrider, typename OverriderReturn,
@@ -2947,6 +2970,11 @@ template<
 template<auto Fn>
 typename method<Id, ReturnType(Parameters...), Registry>::FunctionPointer
     method<Id, ReturnType(Parameters...), Registry>::next;
+
+template<
+    typename Id, typename... Parameters, typename ReturnType, class Registry>
+template<auto Fn>
+std::ptrdiff_t method<Id, ReturnType(Parameters...), Registry>::next_offset;
 
 template<
     typename Id, typename... Parameters, typename ReturnType, class Registry>
@@ -3047,7 +3075,7 @@ BOOST_FORCEINLINE
     } else {
         pf = resolve_multi_first<mp11::mp_list<Parameters...>, ArgType...>(
             args...)
-                 .pf;
+                 ->pf;
     }
 
     return reinterpret_cast<FunctionPointer>(pf);
@@ -3101,8 +3129,7 @@ template<
 template<typename MethodArgList, typename ArgType, typename... MoreArgTypes>
 BOOST_FORCEINLINE auto
 method<Id, ReturnType(Parameters...), Registry>::resolve_multi_first(
-    const ArgType& arg, const MoreArgTypes&... more_args) const
-    -> detail::word {
+    const ArgType& arg, const MoreArgTypes&... more_args) const -> vptr_type {
 
     using namespace detail;
     using namespace boost::mp11;
@@ -3133,7 +3160,7 @@ template<
 BOOST_FORCEINLINE auto
 method<Id, ReturnType(Parameters...), Registry>::resolve_multi_next(
     vptr_type dispatch, const ArgType& arg,
-    const MoreArgTypes&... more_args) const -> detail::word {
+    const MoreArgTypes&... more_args) const -> vptr_type {
 
     using namespace detail;
     using namespace boost::mp11;
@@ -3146,7 +3173,7 @@ method<Id, ReturnType(Parameters...), Registry>::resolve_multi_next(
     }
 
     if constexpr (VirtualArg + 1 == Arity) {
-        return *dispatch;
+        return dispatch;
     } else {
         return resolve_multi_next<
             VirtualArg + 1, mp_rest<MethodArgList>, MoreArgTypes...>(
@@ -3207,6 +3234,20 @@ method<Id, ReturnType(Parameters...), Registry>::fn_ambiguous(
     }
 
     abort(); // in case user handler "forgets" to abort
+}
+
+template<
+    typename Id, typename... Parameters, typename ReturnType, class Registry>
+template<auto Fn>
+auto method<Id, ReturnType(Parameters...), Registry>::fn_next(
+    detail::remove_virtual_<Parameters>... args) -> ReturnType {
+    using namespace detail;
+
+    auto cell =
+        fn.template resolve_multi_first<mp11::mp_list<Parameters...>>(args...);
+    auto pf = reinterpret_cast<FunctionPointer>(cell[next_offset<Fn>].pf);
+
+    return pf(std::forward<remove_virtual_<Parameters>>(args)...);
 }
 
 // -----------------------------------------------------------------------------
@@ -3513,6 +3554,16 @@ method<Id, ReturnType(Parameters...), Registry>::override_impl<
 
     this->next = reinterpret_cast<void (**)()>(
         p_next ? p_next : &method::next<Function>);
+
+    if constexpr (Arity > 1) {
+        this->next_dispatch =
+            reinterpret_cast<void (*)()>(&method::fn_next<Function>);
+        this->next_offset = &method::next_offset<Function>;
+    } else {
+        // A single virtual parameter has a single next overrider.
+        this->next_dispatch = nullptr;
+        this->next_offset = nullptr;
+    }
 
     using Thunk = thunk<Function, decltype(Function)>;
     this->pf = reinterpret_cast<void (*)()>(Thunk::fn);
