@@ -361,6 +361,8 @@ struct generic_compiler {
         std::vector<std::size_t> slots;
         std::vector<std::size_t> strides;
         std::vector<const overrider*> dispatch_table;
+        // dominates[i][j]: overrider i is more specific than overrider j.
+        std::vector<bitvec> dominates;
         // following two are dummies, when converting to a function pointer, we will
         // get the corresponding pointer from method_info
         overrider not_implemented;
@@ -821,9 +823,8 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
         std::vector<detail::word>& new_dispatch_data) noexcept;
     void print(const method_report& report) const;
     void print_slots();
-    static void select_dominant_overriders(
-        std::vector<overrider*>& dominants, std::size_t& pick,
-        std::size_t& remaining);
+    static auto select_overrider(
+        method& m, const bitvec& candidates, bool& ambiguous) -> overrider*;
     static auto is_more_specific(const overrider* a, const overrider* b)
         -> bool;
     static auto is_base(const overrider* a, const overrider* b) -> bool;
@@ -1589,6 +1590,25 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
 
         auto dims = m.arity();
 
+        {
+            auto n = m.overriders.size();
+            // Sized in place: copying a bitvec into the vector, as
+            // `assign(n, bitvec(n))` does, trips a -Warray-bounds false
+            // positive in GCC 13 at -O3.
+            m.dominates.resize(n);
+
+            for (std::size_t i = 0; i < n; ++i) {
+                m.dominates[i].resize(n);
+
+                for (std::size_t j = 0; j < n; ++j) {
+                    if (i != j &&
+                        is_more_specific(&m.overriders[i], &m.overriders[j])) {
+                        m.dominates[i][j] = true;
+                    }
+                }
+            }
+        }
+
         std::vector<group_map> groups;
         groups.resize(dims);
 
@@ -1728,55 +1748,38 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
         }
 
         if (dim == 0) {
-            std::vector<overrider*> overriders;
-            std::size_t i = 0;
-
-            for (auto& spec : m.overriders) {
-                if (mask[i]) {
-                    overriders.push_back(&spec);
-                }
-                ++i;
-            }
-
             if constexpr (has_trace) {
                 ++tr << "select best of:\n";
                 indent _(tr);
 
-                for (auto& app : overriders) {
-                    ++tr << "#" << app->spec_index << " "
-                         << type_name(app->info->type) << "\n";
+                for (
+                    auto i = mask.find_first(); i != bitvec::npos;
+                    i = mask.find_next(i)) {
+                    auto& app = m.overriders[i];
+                    ++tr << "#" << app.spec_index << " "
+                         << type_name(app.info->type) << "\n";
                 }
             }
 
-            std::vector<overrider*> dominants = overriders;
-            std::size_t pick, remaining;
+            bool ambiguous;
+            auto overrider = select_overrider(m, mask, ambiguous);
+            m.dispatch_table.push_back(overrider);
 
-            select_dominant_overriders(dominants, pick, remaining);
-
-            if (remaining == 0) {
+            if (overrider == &m.not_implemented) {
                 indent _(tr);
                 ++tr << "not implemented\n";
-                m.dispatch_table.push_back(&m.not_implemented);
                 ++m.report.not_implemented;
+            } else if (overrider == &m.ambiguous) {
+                ++tr << "ambiguous\n";
+                ++m.report.ambiguous;
             } else {
-                if constexpr (!has_option<n2216>) {
-                    if (remaining > 1) {
-                        ++tr << "ambiguous\n";
-                        m.dispatch_table.push_back(&m.ambiguous);
-                        ++m.report.ambiguous;
-                        continue;
-                    }
-                }
-
-                auto overrider = dominants[pick];
-                m.dispatch_table.push_back(overrider);
                 ++tr;
 
                 tr << "-> #" << overrider->spec_index << " "
                    << type_name(overrider->info->type)
                    << " pf = " << overrider->info->pf;
 
-                if (remaining > 1) {
+                if (ambiguous) {
                     tr << " (ambiguous)";
                     ++m.report.ambiguous;
                 }
@@ -1784,63 +1787,35 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
                 tr << "\n";
 
                 // -------------------------------------------------------------
-                // next
+                // next: the best of the candidates the overrider is more
+                // specific than.
 
-                // First remove the dominant overriders from the overriders.
-                // Note that the dominants appear in the overriders in the same
-                // relative order.
-                auto candidate = overriders.begin();
-                remaining = 0;
+                auto rest = mask & m.dominates[overrider->spec_index];
 
-                for (auto dominant : dominants) {
-                    if (*candidate == dominant) {
-                        *candidate = nullptr;
-                    } else {
-                        ++remaining;
-                    }
-
-                    ++candidate;
-                }
-
-                if (remaining == 0) {
+                if (rest.none()) {
                     ++tr << "no 'next'\n";
                     overrider->next = &m.not_implemented;
                 } else {
-                    if constexpr (has_trace) {
-                        ++tr << "for 'next', select best of:\n";
-                        indent _(tr);
-
-                        for (auto& app : overriders) {
-                            if (app) {
-                                ++tr << "#" << app->spec_index << " "
-                                     << type_name(app->info->type) << "\n";
-                            }
-                        }
-                    }
-
-                    select_dominant_overriders(overriders, pick, remaining);
-
-                    if constexpr (!has_option<n2216>) {
-                        if (remaining > 1) {
-                            ++tr << "ambiguous 'next'\n";
-                            overrider->next = &m.ambiguous;
-                            continue;
-                        }
-                    }
-
-                    auto next_overrider = overriders[pick];
+                    bool next_ambiguous;
+                    auto next_overrider =
+                        select_overrider(m, rest, next_ambiguous);
                     overrider->next = next_overrider;
 
-                    ++tr << "-> #" << next_overrider->spec_index << " "
-                         << type_name(next_overrider->info->type)
-                         << " pf = " << next_overrider->info->pf;
+                    if (next_overrider == &m.ambiguous) {
+                        ++tr << "ambiguous 'next'\n";
+                    } else {
+                        ++tr << "-> #" << next_overrider->spec_index << " "
+                             << type_name(next_overrider->info->type)
+                             << " pf = " << next_overrider->info->pf;
 
-                    if (remaining > 1) {
-                        tr << " (ambiguous)";
-                        // do not increment m.report.ambiguous, for same reason
+                        if (next_ambiguous) {
+                            tr << " (ambiguous)";
+                            // do not increment m.report.ambiguous, for same
+                            // reason
+                        }
+
+                        tr << "\n";
                     }
-
-                    tr << "\n";
                 }
             }
         } else {
@@ -2052,69 +2027,97 @@ void registry<Policies...>::compiler<Options...>::commit_global_data(
     new_dispatch_data.swap(static_::st.dispatch_data);
 }
 
+// The overrider to call for `candidates`: the one more specific than all the
+// others. "More specific" ignores the positions where the classes are
+// unrelated, as overload resolution does, so it is not transitive: a candidate
+// that beats every candidate still standing after a round of pairwise
+// elimination may not beat the ones eliminated by others. Hence the test
+// against every candidate.
+//
+// If there is none, `ambiguous` is set, and the result is `ambiguous` - or,
+// under n2216, the last of the maximal candidates, after dropping those whose
+// return type is a base of another's. If that leaves only one, `ambiguous` is
+// cleared.
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::select_dominant_overriders(
-    std::vector<overrider*>& candidates, std::size_t& pick,
-    std::size_t& remaining) {
+auto registry<Policies...>::compiler<Options...>::select_overrider(
+    method& m, const bitvec& candidates, bool& ambiguous) -> overrider* {
+    ambiguous = false;
 
-    pick = 0;
-    remaining = 0;
+    if (candidates.none()) {
+        return &m.not_implemented;
+    }
 
-    for (size_t i = 0; i < candidates.size(); ++i) {
-        if (candidates[i]) {
-            for (size_t j = i + 1; j < candidates.size(); ++j) {
-                if (candidates[j]) {
-                    if (is_more_specific(candidates[i], candidates[j])) {
-                        candidates[j] = nullptr;
-                    } else if (is_more_specific(candidates[j], candidates[i])) {
-                        candidates[i] = nullptr;
-                        break; // this one is dead
-                    }
+    for (
+        auto i = candidates.find_first(); i != bitvec::npos;
+        i = candidates.find_next(i)) {
+        auto others = candidates;
+        others.reset(i);
+
+        if (others.is_subset_of(m.dominates[i])) {
+            return &m.overriders[i];
+        }
+    }
+
+    ambiguous = true;
+
+    if constexpr (!has_option<n2216>) {
+        return &m.ambiguous;
+    } else {
+        // The candidates no other candidate is more specific than. Without
+        // transitivity they may form a cycle, and then there are none.
+        auto maximal = candidates;
+
+        for (
+            auto i = candidates.find_first(); i != bitvec::npos;
+            i = candidates.find_next(i)) {
+            for (
+                auto j = candidates.find_first(); j != bitvec::npos;
+                j = candidates.find_next(j)) {
+                if (m.dominates[j][i]) {
+                    maximal.reset(i);
+                    break;
                 }
             }
         }
 
-        if (candidates[i]) {
+        if (maximal.none()) {
+            maximal = candidates;
+        }
+
+        if (m.covariant_return_type && maximal.count() > 1) {
+            for (
+                auto i = maximal.find_first(); i != bitvec::npos;
+                i = maximal.find_next(i)) {
+                auto ri = m.overriders[i].covariant_return_type;
+
+                for (
+                    auto j = maximal.find_next(i); j != bitvec::npos;
+                    j = maximal.find_next(j)) {
+                    auto rj = m.overriders[j].covariant_return_type;
+
+                    if (ri->is_base_of(rj)) {
+                        maximal.reset(i);
+                        break;
+                    }
+
+                    if (rj->is_base_of(ri)) {
+                        maximal.reset(j);
+                    }
+                }
+            }
+
+            // The return types settled it: not an ambiguity.
+            ambiguous = maximal.count() > 1;
+        }
+
+        std::size_t pick = maximal.find_first();
+
+        for (auto i = pick; i != bitvec::npos; i = maximal.find_next(i)) {
             pick = i;
-            ++remaining;
-        }
-    }
-
-    if (remaining <= 1) {
-        return;
-    }
-
-    if constexpr (has_option<n2216>) {
-        if (!candidates[pick]->covariant_return_type) {
-            return;
         }
 
-        remaining = 0;
-
-        for (size_t i = 0; i < candidates.size(); ++i) {
-            if (candidates[i]) {
-                for (size_t j = i + 1; j < candidates.size(); ++j) {
-                    if (candidates[j]) {
-                        BOOST_ASSERT(candidates[i] != candidates[j]);
-
-                        if (candidates[i]->covariant_return_type->is_base_of(
-                                candidates[j]->covariant_return_type)) {
-                            candidates[i] = nullptr;
-                        } else if (
-                            candidates[j]->covariant_return_type->is_base_of(
-                                candidates[i]->covariant_return_type)) {
-                            candidates[j] = nullptr;
-                        }
-                    }
-                }
-            }
-
-            if (candidates[i]) {
-                pick = i;
-                ++remaining;
-            }
-        }
+        return &m.overriders[pick];
     }
 }
 
