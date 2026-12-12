@@ -761,12 +761,21 @@ dev/ce_link.py doc/modules/ROOT/examples/ast.cpp
 ```
 
 Its constants fix the compiler (x86-64 clang 23.1.0), the options (`-std=c++17 -O2`) and the Boost
-release (1.92). The NOTE at the top of `performance.adoc` states all three, so change them together.
+release (1.93). The NOTE at the top of `performance.adoc` states all three, so change them together.
 
 - **A link runs the Boost release CE offers, not this tree.** An example that uses something newer
   than that release breaks its link. Compile it against that release's headers before linking it.
 - **Nothing regenerates a link.** When an example changes, its link keeps the old code until
-  `dev/ce_link.py` is re-run and the new URL pasted into the page.
+  `dev/ce_link.py` is re-run and the new URL pasted into the page. The troubleshooting page is the
+  exception: `dev/ce_troubleshooting.py` rewrites its links in place.
+- **The troubleshooting links quote a release, not `develop`.** They include
+  `<boost/openmethod/...>` like every other link, so the message a reader sees is that of the
+  Boost release in `BOOST`. A reworded diagnostic therefore makes `dev/ce_troubleshooting.py
+  --check` fail until a release carries it; the CMake tests, which build against the tree, are the
+  check that cannot drift.
+- **A new Boost release is not on CE at once.** Until it is, the links name a library version CE
+  does not list, and the includes do not resolve. Bump `BOOST` and the NOTE together, and run
+  `dev/ce_troubleshooting.py --check` once CE offers the release.
 
 ### Custom RTTI
 When `<typeinfo>` is unavailable or insufficient, use static_rtti or implement custom RTTI. See `doc/modules/ROOT/examples/custom_rtti/` and policies in `include/boost/openmethod/policies/`.
