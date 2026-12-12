@@ -112,7 +112,7 @@ v-table for the bases, just like what C++ does for its native vptrs.
 boost::openmethod::aliases`.
 
 `inplace_vptr_base` also declares the class's
-xref:ROOT:registries_and_policies.adoc#registries_and_policies[registry affinity],
+xref:ROOT:registries_and_policies.adoc#registry_affinity[registry affinity],
 as a hidden friend - it is told the registry, and every other construct can then
 find it. A method over such a hierarchy needs no registry argument, and the
 program needs no `BOOST_OPENMETHOD_DEFAULT_REGISTRY` override.

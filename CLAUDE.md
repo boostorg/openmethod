@@ -455,8 +455,8 @@ literal `href="#reference:<NAME>.adoc"`.
 
 ### Doc-comment markup traps
 
-MrDocs parses `//!` comments as Markdown plus Doxygen commands, then emits AsciiDoc. Five shapes
-mis-render silently; all five were found by rendering, none by reading the source:
+MrDocs parses `//!` comments as Markdown plus Doxygen commands, then emits AsciiDoc. Seven shapes
+mis-render silently; all seven were found by rendering, none by reading the source:
 
 - **A line starting with `- ` becomes a list item.** House style uses ` - ` as an em-dash, which is
   fine mid-line but starts a stray bullet at the head of one. Rewrap so the dash never begins a
@@ -469,6 +469,13 @@ mis-render silently; all five were found by rendering, none by reading the sourc
 - **`@attention` is dropped silently**, paragraph and all: no admonition, no text, no warning.
   MrDocs knows `@note` and `@warning`, which render as NOTE and WARNING blocks wherever they sit in
   the description - the first paragraph after the brief included. Use one of those.
+- **Emphasis cannot span a line break.** `**bold**` or `__bold__` opened on one `//!` line and
+  closed on the next stays literal, asterisks and all - the paragraph shows `**Choose it ... a`.
+  On one line, or with the break after the closing mark, it renders. Shorten the span so that it
+  fits on one line.
+- **AsciiDoc attribute references are not expanded.** `` `name`{empty}'s `` shows a literal
+  `{empty}`: the braces reach the page as text. That trick is for `.adoc` pages only; in a doc
+  comment reword ("that of `name`", "loads modules with `dlopen`").
 - **A code span followed by a letter keeps its backticks**: `` `type_id`s `` renders as a literal
   `` `type_id`s ``, and the next code span in the paragraph loses its formatting. MrDocs passes the
   span to AsciiDoc as is, and a constrained span cannot end inside a word. Reword - "type ids",

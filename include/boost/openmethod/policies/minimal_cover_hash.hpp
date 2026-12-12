@@ -158,18 +158,19 @@ namespace policies {
 //!   resolves the most collisions each time, then trims it the same way;
 //! @li the smaller of the two wins.
 //!
-//! **Choose it when dispatch must not get slower but the default search is a
-//! problem.** One `pext` costs about what a multiply and a shift cost, so
-//! dispatch is as fast as with @ref fast_perfect_hash; what this buys is a
-//! table found deterministically, in bounded time. Its footprint is comparable
-//! to `fast_perfect_hash`{empty}'s - both widen when the type ids are sparse,
-//! and for the same reason - so it is not the policy to pick for memory.
+//! **Choose it when dispatch must not get slower but the search is a problem.**
+//! One `pext` costs about what a multiply and a shift cost, so dispatch is as
+//! fast as with @ref fast_perfect_hash; what this buys is a table found
+//! deterministically, in bounded time. Its footprint is comparable to that of
+//! `fast_perfect_hash` - both widen when the type ids are sparse, and for the
+//! same reason - so it is not the policy to pick for memory.
 //! @ref minimal_perfect_hash is.
 //!
 //! Type ids from different modules differ in many high bits, but those bits are
 //! perfectly correlated, since they all encode which module. The cover keeps
 //! about `log2(modules)` of them and the rest cost nothing, so a program that
-//! `dlopen`{empty}s modules pays one extra bit rather than an unusable table.
+//! loads modules with `dlopen` pays one extra bit rather than an unusable
+//! table.
 //!
 //! @warning **BMI2 is required, and that is not a portable requirement.** `pext`
 //! requires a 64-bit x86 target - it is absent on ARM and on 32-bit x86

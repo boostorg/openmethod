@@ -74,6 +74,7 @@ overriders may take:
 | `Dog&&`, `const Dog&`, `Dog`
 |===
 
+[#mutable_lvalue_reference]
 The mutable lvalue reference is the awkward one.
 xref:reference:BOOST_OPENMETHOD_OVERRIDE.adoc[BOOST_OPENMETHOD_OVERRIDE] locates
 the method by checking that the overrider's parameters can be passed to the
