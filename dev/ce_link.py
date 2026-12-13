@@ -41,7 +41,7 @@ from pathlib import Path
 
 COMPILER = "clang2310"  # x86-64 clang 23.1.0
 OPTIONS = "-std=c++17 -O2"
-BOOST = "192"  # Boost 1.92.0, as Compiler Explorer names it
+BOOST = "193"  # Boost 1.93.0, as Compiler Explorer names it
 FILTERS = {
     "intel": True,
     "demangle": True,

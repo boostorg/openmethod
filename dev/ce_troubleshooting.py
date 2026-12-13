@@ -22,9 +22,10 @@ The source behind each link is built from the files the page includes:
   that runs the tagged region, without the harness: the default error handler
   then prints the message, as it would in the reader's program.
 
-The library headers are the flattened ones published next to the documentation
-(see `ce/README.md`), so the messages are those of `develop`, not of the Boost
-release that Compiler Explorer offers.
+The library headers are those of the Boost release that Compiler Explorer
+offers (`BOOST` in `ce_link.py`), included as `<boost/openmethod/...>`, so the
+messages are that release's, not those of `develop`. After changing a message
+in the library, `--check` fails until a release carries the change.
 
 `--check` compiles and runs every example on Compiler Explorer instead, and
 reports the ones that do not produce the expected message.
@@ -42,7 +43,6 @@ from ce_link import BOOST, COMPILER, clientstate_url, component, editor
 
 PAGE = Path("doc/modules/ROOT/pages/troubleshooting.adoc")
 EXAMPLES = Path("doc/modules/ROOT/examples")
-SITE = "https://boostorg.github.io/openmethod/"
 OPTIONS = "-std=c++17"
 # C++26 reflection: the version of gcc that implements P2996.
 REFLECTION_COMPILER = "g161"
@@ -53,7 +53,6 @@ NO_LINK = {"errors_odr_violation.cpp"}
 LABEL = re.compile(r"^\*Example\*( - link:\S+\[Compiler Explorer\^\])?$")
 INCLUDE = re.compile(r"^include::example\$([^\[]+)\[tag=(\w+)")
 TAG_DIRECTIVE = re.compile(r"\s*// (tag|end)::\w+\[\]\s*$")
-LIBRARY_INCLUDE = re.compile(r"^#include <(boost/openmethod[^>]*)>")
 # The guards that let a compile-fail example produce its diagnostic where the
 # feature it misuses is not available.
 FEATURE_GUARD = re.compile(r"BOOST_OPENMETHOD_HAS_(REFLECTION|PEXT)")
@@ -66,10 +65,6 @@ def tagged_region(lines, tag):
     region = lines[starts[0] + 1 : ends[0]]
 
     return [line for line in region if not TAG_DIRECTIVE.match(line)]
-
-
-def from_site(line):
-    return LIBRARY_INCLUDE.sub(rf"#include <{SITE}\1>", line)
 
 
 def program(lines):
@@ -113,7 +108,7 @@ def compile_time_source(path):
     if guarded:
         lines.pop(len(lines) - 1 - lines[::-1].index("#endif"))
 
-    source = "\n".join(from_site(line) for line in program(lines))
+    source = "\n".join(program(lines))
 
     return re.sub(r"\n{3,}", "\n\n", source).strip() + "\n"
 
@@ -124,7 +119,7 @@ def run_time_source(path, tags):
         i for i, line in enumerate(lines) if line.startswith("BOOST_AUTO_TEST_CASE")
     )
     source = [
-        from_site(line)
+        line
         for line in program(lines[:test_case])
         if not (
             "BOOST_TEST_MODULE" in line
@@ -241,27 +236,9 @@ def expected_message(path):
     return re.escape(match.group(1).strip())
 
 
-FETCHED = {}
-
-
-def inline_site_includes(source):
-    # Compiler Explorer fetches an include by URL in the browser, not on the
-    # server, so a compilation requested through the API cannot.
-    def fetch(match):
-        url = match.group(1)
-
-        if url not in FETCHED:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                FETCHED[url] = response.read().decode()
-
-        return FETCHED[url]
-
-    return re.sub(rf"^#include <({re.escape(SITE)}[^>]+)>", fetch, source, flags=re.M)
-
-
 def compile_on_ce(source, compiler, options):
     request = {
-        "source": inline_site_includes(source),
+        "source": source,
         "options": {
             "userArguments": options,
             "compilerOptions": {"executorRequest": True},
