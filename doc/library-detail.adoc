@@ -64,6 +64,11 @@ analyses:
 
 * Compilation and tests on Drone.io and GitHub Actions
 
+The core dispatch algorithms - the construction of the dispatch tables, and the
+allocation of v-table slots - are also validated with
+https://quint-lang.org[Quint] models and https://lean-lang.org[Lean] proofs, in
+https://github.com/jll63/boost-openmethod-validations[boost-openmethod-validations].
+
 === Build Status
 
 [cols="^1,1,1,1,1,1", options="header"]
