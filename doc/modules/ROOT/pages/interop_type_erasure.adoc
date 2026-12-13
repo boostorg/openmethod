@@ -66,7 +66,7 @@ The mutable lvalue reference has the same limitation as `virtual_<std::any&>`:
 xref:reference:BOOST_OPENMETHOD_OVERRIDE.adoc[BOOST_OPENMETHOD_OVERRIDE]
 cannot locate the method, because nothing binds a temporary `any` to a mutable
 lvalue reference - see the
-xref:interop_any.adoc#interop_any[explanation there]. Those overriders are
+xref:interop_any.adoc#mutable_lvalue_reference[explanation there]. Those overriders are
 registered with the core API instead:
 
 ```c++
