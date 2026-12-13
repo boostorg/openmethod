@@ -806,19 +806,19 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
 
     void augment_classes();
     void calculate_transitive_bases(class_& cls);
-    void calculate_transitive_derived(class_& cls);
+    void calculate_transitive_derived(class_& cls) const;
     void augment_methods();
     void assign_slots();
-    void assign_tree_slots(class_& cls, std::size_t base_slot);
-    void assign_slots(class_& cls);
+    void assign_tree_slots(class_& cls, std::size_t base_slot) const;
+    void assign_slots(class_& cls) const;
     void build_dispatch_tables();
     void build_dispatch_table(
         method& m, std::size_t dim,
         std::vector<group_map>::const_iterator group, const bitvec& candidates,
-        bool concrete);
+        bool concrete) const;
     void write_global_data();
     void commit_global_data(
-        std::vector<detail::word>& new_dispatch_data) noexcept;
+        std::vector<detail::word>& new_dispatch_data) const noexcept;
     void print(const method_report& report) const;
     void print_slots();
     static void select_dominant_overriders(
@@ -1130,7 +1130,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::calculate_transitive_derived(
-    class_& cls) {
+    class_& cls) const {
     if (!cls.transitive_derived.empty()) {
         return;
     }
@@ -1517,7 +1517,7 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::assign_tree_slots(
-    class_& cls, std::size_t base_slot) {
+    class_& cls, std::size_t base_slot) const {
     using namespace detail;
 
     cls.mark = class_mark;
@@ -1542,7 +1542,8 @@ void registry<Policies...>::compiler<Options...>::assign_tree_slots(
 
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::assign_slots(class_& cls) {
+void registry<Policies...>::compiler<Options...>::assign_slots(
+    class_& cls) const {
     using namespace detail;
 
     if (cls.used_by_vp.empty()) {
@@ -1709,7 +1710,7 @@ template<class... Options>
 void registry<Policies...>::compiler<Options...>::build_dispatch_table(
     method& m, std::size_t dim,
     std::vector<group_map>::const_iterator group_iter, const bitvec& candidates,
-    bool concrete) {
+    bool concrete) const {
     using namespace detail;
 
     indent _(tr);
@@ -2008,7 +2009,7 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::commit_global_data(
-    std::vector<detail::word>& new_dispatch_data) noexcept {
+    std::vector<detail::word>& new_dispatch_data) const noexcept {
     for (auto& m : methods) {
         auto first_info = m.infos[0];
 
