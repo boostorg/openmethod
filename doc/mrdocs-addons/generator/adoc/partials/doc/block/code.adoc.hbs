@@ -1,0 +1,31 @@
+{{!
+    Overrides the built-in doc/block/code partial, adding the `asm` branch
+    below. The `else` branch is the upstream template verbatim; keep it that
+    way so the file is easy to diff against a newer MrDocs.
+
+    Why the extra branch: the reference page of each hash policy shows the
+    assembly of a virtual_ptr construction and highlights the instructions that
+    compute the hash. A doc comment marks a line by enclosing it in `#`, which
+    AsciiDoc renders as <mark> when the `quotes` substitution is on:
+
+        //! @code{.asm}
+        //!     mov rax, qword ptr [rdi]
+        //!     #imul rdx, qword ptr [rax - 8]#
+        //! @endcode
+
+    It has to be an explicit `listing`, not a source block: highlight.js
+    recolors a source block from its text and would drop the marks, and MrDocs
+    pages set a default source language, which promotes a bare `----` block
+    to a source block.
+}}
+{{#if (eq info "asm")}}
+[listing,subs="+quotes"]
+----
+{{{ literal }}}
+----
+{{else}}
+[,{{ or info "cpp" }}]
+----
+{{{ literal }}}
+----
+{{/if}}
