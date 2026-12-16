@@ -11,6 +11,7 @@
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/initialize.hpp>
 #include <boost/openmethod/interop/boost_intrusive_ptr.hpp>
+#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 using std::string;
 

@@ -67,6 +67,10 @@ in `<boost/openmethod/interop/std_unique_ptr.hpp>`, and support for
 `boost::intrusive_ptr` is provided in
 `<boost/openmethod/interop/boost_intrusive_ptr.hpp>`. `<boost/openmethod.hpp>`
 does not include smart pointer headers, so they must be included explicitly.
+`<boost/openmethod/interop/boost_intrusive_ptr.hpp>` does not include
+`<boost/smart_ptr/intrusive_ptr.hpp>` either: it only forward-declares
+`boost::intrusive_ptr`, so that OpenMethod does not depend on Boost.SmartPtr.
+Code that uses `boost::intrusive_ptr` already includes its header.
 
 Here is a variation of the AST example that uses dynamic allocation and unique
 pointers:
