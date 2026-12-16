@@ -6,14 +6,17 @@
 #ifndef BOOST_OPENMETHOD_INTEROP_BOOST_TYPE_ERASURE_HPP
 #define BOOST_OPENMETHOD_INTEROP_BOOST_TYPE_ERASURE_HPP
 
-#include <boost/type_erasure/any.hpp>
-#include <boost/type_erasure/any_cast.hpp>
-#include <boost/type_erasure/call.hpp>
-#include <boost/type_erasure/concept_interface.hpp>
-#include <boost/type_erasure/concept_of.hpp>
-#include <boost/type_erasure/derived.hpp>
-#include <boost/type_erasure/placeholder.hpp>
-#include <boost/type_erasure/typeid_of.hpp>
+// This header does not include Boost.TypeErasure: a program that uses it uses
+// Boost.TypeErasure itself, and includes the headers it needs first. That keeps
+// Boost.TypeErasure, and everything it depends on, out of the dependencies of
+// Boost.OpenMethod. <boost/type_erasure/any_cast.hpp> brings in any.hpp, and
+// with it call.hpp, concept_interface.hpp, concept_of.hpp and placeholder.hpp.
+#if !defined(BOOST_TYPE_ERASURE_ANY_CAST_HPP_INCLUDED) ||                      \
+    !defined(BOOST_TYPE_ERASURE_TYPEID_OF_HPP_INCLUDED) ||                     \
+    !defined(BOOST_TYPE_ERASURE_DERIVED_HPP_INCLUDED)
+#error                                                                         \
+    "<boost/openmethod/interop/boost_type_erasure.hpp>: #include <boost/type_erasure/any_cast.hpp>, <boost/type_erasure/typeid_of.hpp> and <boost/type_erasure/derived.hpp> first"
+#endif
 
 #include <boost/openmethod/core.hpp>
 #include <boost/openmethod/interop/virtual_any.hpp>

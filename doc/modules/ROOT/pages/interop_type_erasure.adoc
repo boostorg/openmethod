@@ -10,6 +10,22 @@ xref:interop_any.adoc[Interoperation with `any`].
 Support is provided by `<boost/openmethod/interop/boost_type_erasure.hpp>`. It
 is not included by `<boost/openmethod.hpp>`, so it must be included explicitly.
 
+It does not include Boost.TypeErasure either, so that Boost.OpenMethod does not
+depend on it: a program that uses this header uses Boost.TypeErasure anyway.
+Include `<boost/type_erasure/any_cast.hpp>`,
+`<boost/type_erasure/typeid_of.hpp>` and `<boost/type_erasure/derived.hpp>`
+before it:
+
+[source,c++]
+----
+#include <boost/type_erasure/any_cast.hpp>
+#include <boost/type_erasure/derived.hpp>
+#include <boost/type_erasure/typeid_of.hpp>
+
+#include <boost/openmethod.hpp>
+#include <boost/openmethod/interop/boost_type_erasure.hpp>
+----
+
 ## Requirements
 
 Dispatch resolves on the type returned by `boost::type_erasure::typeid_of`, so

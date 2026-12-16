@@ -1168,6 +1168,31 @@ xref:interop_type_erasure.adoc[Interoperation with Boost.TypeErasure].
 
 '''
 
+#### `#include <boost/type_erasure/any_cast.hpp>, <boost/type_erasure/typeid_of.hpp> and <boost/type_erasure/derived.hpp> first`
+
+*Example* - link:https://godbolt.org/clientstate/eNqNUktP4zAQ%2FitW9gKiEAqHFeFx4wpIHCmqXGdoRjhjyx63VFX2t%2B84pLSgViI5JPO9PLZnXRhHDMRFpV7WBa88yJ%2BANrVUjNQhuvWOMjzaKR50O7A13NfILnyjn1lz5tcF1vIZC2c1zXvHyUmWRpeC6SP%2BIBmbalA36CIH0O3dhCa0hWdO8NJ5oBa4cfVZ430vSRFprkhaiV4bUL2wqrbK66ySzGRYPUinaj0hJc8CAydt1b8MHh2rW1XDm06WxdDtmp5siqoavN%2BYdjUNMEepViIY7F9QVS2RmxvvLBqEWFUhEWMLU9OAeY93m7Cfm2y9LRdg5DiHTf4U5FuZQtAxBSg1rX4jmyW0jHRAuj2tEuX6g%2FNlT0x3MwZv0XUj9dvRgA8w6fBgfA3AnuHIcrQQeihzF5fj80xYnMXP8aRhlb7XTC0%2B5eOry6J7ldp5RkdZXZxGrm8levx3G64z%2B6QJ7HPjliSyN20j7Cz%2BmHhDyZVnRod53GuRfNwftgzab8que5X3Pz9xOaI%3D[Compiler Explorer^]
+
+[source,c++]
+----
+include::example$troubleshooting/compile_fail_type_erasure_headers_first.cpp[tag=content]
+----
+
+`<boost/openmethod/interop/boost_type_erasure.hpp>` does not include
+Boost.TypeErasure, so that Boost.OpenMethod does not depend on it. It needs the
+declarations of three of its headers, which `<boost/type_erasure/any.hpp>` does
+not all bring in.
+
+Include them before the interop header.
+
+*Fix*
+
+[source,c++]
+----
+include::example$troubleshooting/fix_type_erasure_headers_first.cpp[tag=content]
+----
+
+'''
+
 #### `requires standard RTTI`
 
 *Example* - link:https://godbolt.org/clientstate/eNqVU91v2jAQ%2F1esTKqCmo2xPkzLKA%2FTkPYygkTfShW5jiGnObblDyhC2d%2B%2Bc3CAVjBtyUPs%2B33c2XfZJ0xJx6VLcvK4T9xOc1xhUPhGJhm5BjdayRDOzjYz2kS04tMKnDKv4IWjLuD7BCr8jBATVK47xe1toFrlDess3oFkwlecjEFZZzhtJku5lKfws8L4UGkuG%2B5qVX2ote4o3oJcE4mlWE0ZJx0xz0%2FMr4GFnp45MsNKyX4pCT4bMM5TQX6HYDog96TiK%2BqFQ0F7LpoLb0keta%2BQZlcavgbc7ZAQ5cdQnm%2FB1WOtBDDgNs%2BNlw4aXrKas1920ptdP%2BSw1w4t3iWw0jgH8eR%2FUQF20CiNoqqkcne8qlh17%2FUflZ%2BlP5b9rSgWD2Uxn85%2BTh9%2BFN%2FTw7VqLGYFLxlJ4wWXYxwpG9JWeY7l3Eyywzo2%2BmaQkY2CKntb2KBLEyDCqBDpGxsisSGDvpsxbRqC0Z8p74JHu5RJ22bkX8eZv3Dmrw%2FzcWgvDHSgg%2BCmCwXs093oYwAEPNvDLyVjlq5rAdoc6KMvd0n7hHulHeBJQ%2Bw9nuMerUefT%2BY0oHMquVjUaiuRtqLC8rPkhXc9hA0PCDVre1GC%2FnDZbGuo7rdt%2B4TvH1l0eHs%3D[Compiler Explorer^]
@@ -1228,7 +1253,7 @@ include::example$troubleshooting/fix_method_takes_virtual_any_by_value_2.cpp[tag
 
 #### `an owning type_erasure::any must be passed by reference`
 
-*Example* - link:https://godbolt.org/clientstate/eNqNU9uO2jAQ%2FRUrlVagTUvpPlT1Bh6qIvWlgLT7tqwi4wxg1bEtX7gIpd%2FecRIIuwJpgxTiOWeOPWc8x4Rr5UH5hJKXY%2BIPBvALgzKUKknJLbg0WsVwerGYsrJFC5gUwmv7Bn7yzEf8mIgC%2F4aISabWdcb9faQ6HSyvJT4JxWUogGRCO2%2BBleOFWqguvNQYH2gDqgS%2F0cWXjTE1JTih1kThUZxhHEhNpLRjPkYWagbuyRRPSo4LRfDZCusDk%2BRfDPb6ZEQKWLEgPSZUl0lzGRyhbe4bpDzkFtYCVwcktOnnEKU74TeZ0VJwAY5SG5QXJeR8A%2FyvG5%2FE3hdZGjnYAkc72yLfE2JXcrDMBQsDpg4foS2DkF6oG9TOrYHA9lttBjWQX2qcLe%2FM9oC2tY5fUh%2B7zuD5chWtGzW2e6AUY1mbhcVS2lSbRYhrc8jxDjYOi6WEbJzWSRYk20MxHtfiP2ezp%2Bd8Np9M%2F0yef89%2B9QzKrcQ%2BJb22sXl22hoFnC%2FwTjQ3666fkq0WRb8Wil%2BEMyl79a7n896R%2BO6fbksr34vBVo7r4KNGtVBJVaXko%2BMCe%2BDh9rCch%2BLKwES6kGDrUMS%2BPQy%2FRkCKpWtGVrW71P5GaNvQhz8ekuoV19p4gZXG2GesY4TSw%2B%2BdOIvonCmQTxu9U0hbMengYvNZ8CcImxQRZtfuagrqi%2BtiO8vMaVlVr%2Fj7Dx%2FMm6I%3D[Compiler Explorer^]
+*Example* - link:https://godbolt.org/clientstate/eNqNVNuO2jAQ%2FRUrlVagTUvpPlTNBh6qIvWlgMS%2BLavI2ANYdWzLFy5C6bd3HAJhVyABEmTOOXPs8YxzSJhWHpRPMvJ6SPzeAD4hKEOpkpTcokujVYTTi2BMy4blMOLCa%2FuOnnnqI39IBMe%2FPnKSqlWd8fgYpU4Hy2qLT0IxGTiQXGjnLdByOFdz1cILjXhPG1Al%2BLXmX9bG1JLghFoRhVtxhjIgtTDLWuVzVKFnYJ6McafkMFcEPxthfaCS%2FItgp0sGhMOSBukxobpMmsrgSNbkvmPKfWFhJTDao6BJP0NZthV%2BnRstBRPgsswG5UUJBVsD%2B%2BuGJ7OPRZZG9jbA8DibIj8KYlcKsNQFCz2q9nfKCkadv0e7CEJ6oe6RcrBiA%2FweaQwEL%2FTyhrjtWE%2FgCFptejVRXLqc29423AO2run6pfS5nY5YvIrtGxxb7yHLEMubLDzwLDueeB4ppg0elm66LBYS8mFaJ1mQdAd8OKzNf04ms5diMh2N%2F4xefk9%2BdQzaLcUuJZ1muIr8tDQaOM9xLo%2FT%2FdBNyUYL3q2N4hNhVMpOvep5vw8k%2FnZPE9vYdyLY2DEdfPSo5iqpqpTce2VhByzcvrDni3nl0ka5kGBrKHLfnvpfIyHFwh1fG6pZpT7fSG2O8v6Pp6R6w1gbL7DSiH3GOgZo3f%2FemtPITqkCOVvrrULZkkoHF4tPgj9R2KTIULtyV1PQX1w321pqTmFVveH3P9wEzhQ%3D[Compiler Explorer^]
 
 [source,c++]
 ----
