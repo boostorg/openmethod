@@ -527,11 +527,14 @@ Methods need no decoration: method objects are *consolidated* across modules at 
 time, not shared through a symbol.
 
 **Do not hand-write the underlying explicit instantiations.** They are not portable, and each
-spelling compiles silently on one platform while failing on the other. On declspec platforms
-`__declspec(dllexport)` and `extern` are incompatible on an explicit instantiation (MSVC warning
-C4910), so `EXPORT` expands to nothing and `INSTANTIATE` carries the attribute; on ELF and Mach-O
-the attribute must be on the *declaration*, and repeating it on the definition is an error on GCC,
-so `EXPORT` carries it and `INSTANTIATE` carries none. The macros branch on `BOOST_HAS_DECLSPEC`.
+spelling compiles silently on one platform while failing on the other. With MSVC and the compilers
+compatible with it, `__declspec(dllexport)` and `extern` are incompatible on an explicit
+instantiation (MSVC warning C4910), so `EXPORT` expands to nothing and `INSTANTIATE` carries the
+attribute. Everywhere else the attribute must be on the *declaration*, and repeating it on the
+definition is an error on GCC, so `EXPORT` carries it and `INSTANTIATE` carries none. The macros
+branch on `_MSC_VER`, not `BOOST_HAS_DECLSPEC`: MinGW and Cygwin use `__declspec` but take the
+second spelling, because clang targeting MinGW ignores a `dllexport` on the definition of an
+instantiation already declared (`-Wignored-attributes`, an error in Boost CI's MinGW CLANG64 job).
 
 **`EXPORT` is load-bearing on ELF, not documentation.** Under `-fvisibility=hidden` (e.g. the Boost
 super-project's `BoostRoot.cmake`) an owner TU with neither `EXPORT` nor `INSTANTIATE` instantiates

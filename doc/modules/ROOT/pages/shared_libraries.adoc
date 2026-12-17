@@ -422,19 +422,23 @@ instantiated variable into one - provided it is visible, which `-rdynamic`
 `-fvisibility=hidden`, each copy stays local to its module, and the modules end
 up with separate registries, as on Windows.
 
-The two need different decorations, which is why the macros branch on the
-platform:
+The compilers need different decorations, which is why the macros branch on
+them:
 
-* On Windows, Cygwin and MinGW, `__declspec(dllexport)` and `extern` cannot be
+* With MSVC and the compilers compatible with it (clang-cl, and clang
+  targeting `windows-msvc`), `__declspec(dllexport)` and `extern` cannot be
   combined on an explicit instantiation, and the owner's other translation
   units may instantiate the state implicitly, since visibility is not a PE
   concept. So `EXPORT` expands to nothing, and `INSTANTIATE` carries the
   `dllexport`.
-* On ELF and Mach-O, the attribute must be on the _declaration_, so that every
-  translation unit of the owner gives the symbol default visibility. GCC
-  rejects it if repeated on the definition, so `INSTANTIATE` carries none.
-  An implicit instantiation in a translation unit without `EXPORT` would hide
-  the symbol: ELF merges COMDATs at the _most restrictive_ visibility.
+* Everywhere else, the attribute must be on the _declaration_. On ELF and
+  Mach-O, that gives the symbol default visibility in every translation unit
+  of the owner. GCC rejects it if repeated on the definition, so `INSTANTIATE`
+  carries none. An implicit instantiation in a translation unit without
+  `EXPORT` would hide the symbol: ELF merges COMDATs at the _most restrictive_
+  visibility. MinGW and Cygwin use `__declspec`, but follow this rule too:
+  clang targeting MinGW ignores a `dllexport` on the definition of an
+  instantiation that has already been declared.
 
 `IMPORT` is an `extern template` declaration everywhere - with `dllimport` on
 Windows - which keeps a client from instantiating the state and makes it use
