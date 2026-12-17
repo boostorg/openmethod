@@ -7,12 +7,16 @@
 #define BOOST_OPENMETHOD_INTEROP_BOOST_INTRUSIVE_PTR_HPP
 
 #include <boost/openmethod/core.hpp>
-#include <boost/smart_ptr/intrusive_ptr.hpp>
 
 #include <type_traits>
 #include <utility>
 
-namespace boost::openmethod {
+namespace boost {
+
+template<class T>
+class intrusive_ptr;
+
+namespace openmethod {
 
 //! Specialize virtual_traits for boost::intrusive_ptr.
 //!
@@ -60,7 +64,8 @@ struct virtual_traits<boost::intrusive_ptr<Class>, Registry> {
                 &Registry::rtti::template dynamic_cast_ref<element_type&>(
                     *obj));
         } else {
-            return boost::static_pointer_cast<element_type>(obj);
+            return boost::intrusive_ptr<element_type>(
+                static_cast<element_type*>(obj.get()));
         }
     }
 };
@@ -119,7 +124,8 @@ struct virtual_traits<const boost::intrusive_ptr<Class>&, Registry> {
                     &Registry::rtti::template dynamic_cast_ref<element_type&>(
                         *obj));
             } else {
-                return boost::static_pointer_cast<element_type>(obj);
+                return boost::intrusive_ptr<element_type>(
+                    static_cast<element_type*>(obj.get()));
             }
         }
     }
@@ -165,6 +171,7 @@ using boost::openmethod::boost_intrusive_virtual_ptr;
 using boost::openmethod::make_boost_intrusive_virtual;
 } // namespace aliases
 
-} // namespace boost::openmethod
+} // namespace openmethod
+} // namespace boost
 
 #endif

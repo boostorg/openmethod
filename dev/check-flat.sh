@@ -87,11 +87,25 @@ fi
 cd "$flat_dir" || exit 1
 
 for header in $(find boost -name '*.hpp' | sort); do
+    # An interop header that does not include its library expects the program
+    # to have included it first.
+    case "$header" in
+        boost/openmethod/interop/boost_type_erasure.hpp)
+            prelude='#include <boost/type_erasure/any_cast.hpp>
+#include <boost/type_erasure/derived.hpp>
+#include <boost/type_erasure/typeid_of.hpp>
+'
+            ;;
+        *)
+            prelude=''
+            ;;
+    esac
+
     if [ "$header" = boost/openmethod.hpp ]; then
         printf '#include <%s>\n' "$header" > "$work/tu.cpp"
     else
-        printf '#include <boost/openmethod.hpp>\n#include <%s>\n' "$header" \
-            > "$work/tu.cpp"
+        printf '%s#include <boost/openmethod.hpp>\n#include <%s>\n' \
+            "$prelude" "$header" > "$work/tu.cpp"
     fi
 
     if "${compile[@]}" -fsyntax-only "$work/tu.cpp" > "$work/log" 2>&1; then

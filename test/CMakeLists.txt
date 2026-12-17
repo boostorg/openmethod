@@ -14,6 +14,38 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_definitions(BOOST_OPENMETHOD_ENABLE_RUNTIME_CHECKS)
 endif()
 
+# The libraries of the interop headers, for the tests and examples that
+# exercise them. Boost::openmethod does not carry them: a program that includes
+# an interop header names the library it is for itself.
+add_library(boost_openmethod-interop INTERFACE)
+target_link_libraries(boost_openmethod-interop INTERFACE
+    Boost::smart_ptr
+    Boost::any)
+
+# Boost.TypeErasure is needed for its headers only. Its compiled part is one
+# file, dynamic_binding.cpp, which nothing here references and which links
+# Boost::thread - so linking Boost::type_erasure builds Boost.Thread and,
+# through it, Boost.Container, Boost.Chrono, Boost.date_time and Boost.Atomic.
+# Two of those do not build under -Werror on the Windows CI toolchains, which
+# took the whole test suite down with them. Consume the usage requirements
+# without linking, as test/Jamfile does with <use>.
+#
+# $<COMPILE_ONLY:> is exactly "the usage requirements, without the link". Being
+# a generator expression, it does not care whether the dependency's target has
+# been defined yet - which the super-project, driving this from
+# BOOST_INCLUDE_LIBRARIES, does not guarantee. Anything that inspects the target
+# at configure time does care, and breaks when the super-project happens to
+# configure openmethod first. It needs CMake 3.27, well past the floor declared
+# here. Below that, link normally: slower, and it builds Boost.Thread and
+# friends, but correct.
+if (CMAKE_VERSION VERSION_GREATER_EQUAL 3.27)
+    target_link_libraries(boost_openmethod-interop INTERFACE
+        $<COMPILE_ONLY:Boost::type_erasure>)
+else()
+    target_link_libraries(boost_openmethod-interop INTERFACE
+        Boost::type_erasure)
+endif()
+
 # Custom target used by the boost super-project
 if (NOT TARGET tests)
     add_custom_target(tests)
@@ -115,7 +147,7 @@ foreach(test_cpp ${test_cpp_files})
     get_filename_component(test ${test_cpp} NAME_WE)
     set(test_target "boost_openmethod-${test}")
     add_executable(${test_target} EXCLUDE_FROM_ALL ${test_cpp})
-    target_link_libraries(${test_target} PRIVATE Boost::openmethod Boost::unit_test_framework)
+    target_link_libraries(${test_target} PRIVATE Boost::openmethod boost_openmethod-interop Boost::unit_test_framework)
     boost_openmethod_add_test(${test_target})
     add_dependencies(tests ${test_target})
 
@@ -197,7 +229,7 @@ set_property(
 function(openmethod_compile_fail_test testname source fail_regex)
     set(test_target "boost_openmethod-${testname}")
     add_library(${test_target} STATIC EXCLUDE_FROM_ALL "${source}")
-    target_link_libraries(${test_target} PRIVATE Boost::openmethod)
+    target_link_libraries(${test_target} PRIVATE Boost::openmethod boost_openmethod-interop)
     add_test(
         NAME "${test_target}"
         COMMAND "${CMAKE_COMMAND}" --build ${CMAKE_BINARY_DIR} --target "${test_target}" --config $<CONFIG>)
@@ -254,7 +286,7 @@ foreach(fix_cpp ${troubleshooting_fix_cpp_files})
     get_filename_component(stem ${fix_cpp} NAME_WE)
     set(test_target "boost_openmethod-troubleshooting_${stem}")
     add_library(${test_target} OBJECT EXCLUDE_FROM_ALL ${fix_cpp})
-    target_link_libraries(${test_target} PRIVATE Boost::openmethod)
+    target_link_libraries(${test_target} PRIVATE Boost::openmethod boost_openmethod-interop)
     add_dependencies(tests ${test_target})
 endforeach()
 

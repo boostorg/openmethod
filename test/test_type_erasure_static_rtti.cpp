@@ -6,7 +6,10 @@
 #include <string>
 
 #include <boost/mpl/vector.hpp>
+#include <boost/type_erasure/any_cast.hpp>
 #include <boost/type_erasure/builtin.hpp>
+#include <boost/type_erasure/derived.hpp>
+#include <boost/type_erasure/typeid_of.hpp>
 
 #include <boost/openmethod/policies/static_rtti.hpp>
 
