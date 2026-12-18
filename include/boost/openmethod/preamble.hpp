@@ -1230,9 +1230,10 @@ auto dynamic_type_of(const Class& obj) -> type_id {
 //! To share the state across modules, use
 //! @ref BOOST_OPENMETHOD_IMPORT_REGISTRY, @ref BOOST_OPENMETHOD_EXPORT_REGISTRY
 //! and @ref BOOST_OPENMETHOD_INSTANTIATE_REGISTRY. They hide a platform
-//! incompatibility: the export goes on the declaration on ELF and Mach-O, but
-//! on the instantiation on declspec platforms, where `extern` and
-//! `__declspec(dllexport)` cannot be combined.
+//! incompatibility: the export goes on the instantiation with MSVC and the
+//! compilers compatible with it, where `extern` and `__declspec(dllexport)`
+//! cannot be combined, and on the declaration everywhere else, MinGW and
+//! Cygwin included.
 //! @code
 //! // header, every translation unit of a client module:
 //! BOOST_OPENMETHOD_IMPORT_REGISTRY(boost::openmethod::default_registry);

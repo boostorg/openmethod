@@ -692,16 +692,27 @@ inline constexpr bool method_not_found = false;
 // registry_state<R::registry_type>::st, see registry_state in preamble.hpp -
 // across module boundaries, by emitting the explicit instantiations that make
 // it one shared symbol. See their documentation comments for how they are
-// meant to be used. They exist because no single spelling is portable: the two
-// ABIs want opposite things.
+// meant to be used. They exist because no single spelling is portable: the
+// compilers want opposite things, and the line runs between the MSVC ABI and
+// the GNU one, not between Windows and the rest.
 //
-// * declspec platforms (Windows, Cygwin, MinGW): MSVC rejects `extern` together
-//   with __declspec(dllexport) on an explicit instantiation outright ("warning
-//   C4910: '__declspec(dllexport)' and 'extern' are incompatible on an explicit
-//   instantiation"). Nor is such a declaration needed: visibility is not a PE
-//   concept, so the owning module's other translation units may instantiate the
-//   state implicitly and the linker merges them within the module. EXPORT
-//   therefore expands to nothing, and INSTANTIATE carries the dllexport.
+// * MSVC ABI (MSVC, clang-cl, clang targeting *-windows-msvc - all define
+//   _MSC_VER): MSVC rejects `extern` together with __declspec(dllexport) on an
+//   explicit instantiation outright ("warning C4910: '__declspec(dllexport)'
+//   and 'extern' are incompatible on an explicit instantiation"), and clang in
+//   that mode warns likewise (-Wdllexport-explicit-instantiation-decl). Nor is
+//   such a declaration needed: visibility is not a PE concept, so the owning
+//   module's other translation units may instantiate the state implicitly and
+//   the linker merges them within the module. EXPORT therefore expands to
+//   nothing, and INSTANTIATE carries the dllexport.
+//
+// * MinGW and Cygwin, with GCC or clang: they use __declspec too, but follow
+//   the GNU rule below. Clang targeting *-windows-gnu ignores a dllexport on an
+//   explicit instantiation *definition* once the specialization has been
+//   declared ("'dllexport' attribute ignored on explicit instantiation
+//   definition", -Wignored-attributes, an error under -Werror), and drops the
+//   export altogether if it has been instantiated. Both GCC and clang there
+//   export correctly from a dllexport on the declaration.
 //
 // * ELF and Mach-O: the attribute has to be on the *declaration*, so that every
 //   translation unit of the owning module pins the symbol to default
@@ -722,10 +733,11 @@ inline constexpr bool method_not_found = false;
 //! units share, and @ref BOOST_OPENMETHOD_INSTANTIATE_REGISTRY in exactly one
 //! of them; every client module uses `BOOST_OPENMETHOD_IMPORT_REGISTRY`.
 //!
-//! They exist to hide a platform incompatibility: on Windows, Cygwin and
-//! MinGW, `__declspec(dllexport)` and `extern` are incompatible on an explicit
-//! instantiation, while on ELF and Mach-O the visibility attribute must be on
-//! the declaration and must not be repeated on the definition.
+//! They exist to hide a platform incompatibility: with MSVC and the compilers
+//! compatible with it, `__declspec(dllexport)` and `extern` are incompatible
+//! on an explicit instantiation, while elsewhere - ELF, Mach-O, but also MinGW
+//! and Cygwin - the export attribute must be on the declaration and must not be
+//! repeated on the definition.
 //!
 //! Use at namespace scope, after the registry's definition, in every
 //! translation unit of every module that uses the registry without owning it.
@@ -751,7 +763,7 @@ inline constexpr bool method_not_found = false;
     extern template struct BOOST_SYMBOL_IMPORT ::boost::openmethod::           \
         registry_state<REGISTRY::registry_type>
 
-#ifdef BOOST_HAS_DECLSPEC
+#ifdef _MSC_VER
 
 #define BOOST_OPENMETHOD_DETAIL_EXPORT_REGISTRY(REGISTRY) static_assert(true)
 
@@ -781,10 +793,10 @@ inline constexpr bool method_not_found = false;
 //! it may be repeated, so it belongs in the header those translation units
 //! share.
 //!
-//! On ELF it emits an exported explicit instantiation *declaration*, which
-//! both suppresses implicit instantiation and pins the symbol to default
-//! visibility. On declspec platforms it expands to nothing, because there the
-//! export belongs on the instantiation instead.
+//! It emits an exported explicit instantiation *declaration*, which both
+//! suppresses implicit instantiation and, on ELF, pins the symbol to default
+//! visibility. With MSVC and the compilers compatible with it, it expands to
+//! nothing, because there the export belongs on the instantiation instead.
 //!
 //! @warning On ELF this macro is not decoration. A translation unit of the
 //! owning module that uses neither it nor
@@ -813,9 +825,10 @@ inline constexpr bool method_not_found = false;
 //! `.cpp` file, never in a header.
 //!
 //! It emits the explicit instantiation *definition* of the registry state, of
-//! which a program may contain only one. On declspec platforms the definition
-//! carries the `dllexport`; on ELF and Mach-O it carries no attribute, that
-//! having been supplied by @ref BOOST_OPENMETHOD_EXPORT_REGISTRY in the header.
+//! which a program may contain only one. With MSVC and the compilers
+//! compatible with it, the definition carries the `dllexport`; elsewhere it
+//! carries no attribute, that having been supplied by
+//! @ref BOOST_OPENMETHOD_EXPORT_REGISTRY in the header.
 //!
 //! @param REGISTRY The registry to instantiate. May be any registry, predefined
 //! or user-defined.
