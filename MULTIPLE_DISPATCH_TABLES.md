@@ -178,7 +178,8 @@ dispatcher never sees `g_0` as a number.
 
 All of this lives in a single `std::vector<word>`,
 `registry_state<Registry>::st.dispatch_data`. The dispatch tables of every
-multi-method come first, then the v-tables of every class. The registered
+multi-method come first, each followed by the `next` tables of its
+overriders, if any (step 6), then the v-tables of every class. The registered
 `static_vptr` of each class points into the v-table part, and whatever takes
 an object to its v-table at run time, a `vptr` policy such as `vptr_vector`,
 or `inplace_vptr` storing the pointer in the object, starts from those
@@ -188,7 +189,9 @@ except the method object.
 ### The lookup
 
 `method::resolve` (`core.hpp`) is two functions, one for the first virtual
-parameter and one for each of the others. The non-virtual parameters are
+parameter and one for each of the others. They return the address of the
+cell, which `resolve` loads; `fn_next` (step 6) reads the cell at the same
+index in another table. The non-virtual parameters are
 skipped by the `if constexpr` on `is_virtual`:
 
 ```c++
@@ -216,7 +219,7 @@ auto method::resolve_multi_next(
     }
 
     if constexpr (VirtualArg + 1 == Arity) {
-        return *dispatch;                // the cell: a pf
+        return dispatch;                 // the cell, holding a pf
     } else {
         return resolve_multi_next<VirtualArg + 1, ...>(dispatch, more_args...);
     }
@@ -420,9 +423,9 @@ group 1/2 mask 1101            <- axis 1, group 2: Taxi
 ### Step 5: select the overrider for a cell
 
 The candidates of a cell are the overriders whose bit survived. Among them,
-`select_dominant_overriders` keeps those not dominated by another candidate,
-where `is_more_specific(a, b)` holds when `a`'s class is derived from `b`'s in
-at least one position and derived from or equal to it in every other:
+`select_overrider` looks for one more specific than all the others, where
+`is_more_specific(a, b)` holds when `a`'s class is derived from `b`'s in at
+least one position and `b`'s is derived from `a`'s in none:
 
 ```c++
 auto is_more_specific(const overrider* a, const overrider* b) -> bool {
@@ -438,14 +441,32 @@ auto is_more_specific(const overrider* a, const overrider* b) -> bool {
 ```
 
 This is the same rule as C++ overload resolution restricted to derived-to-base
-conversions: better in one position, no worse in any. It is a strict partial
-order, and the elimination loop leaves its maximal elements. Then:
+conversions: better in one position, not worse in any. A position where the
+two classes are unrelated counts for neither, as a conversion to one of two
+unrelated bases is no better than a conversion to the other.
+
+That makes the relation non-transitive. Take `E` deriving from `B` and `D`,
+`D` from `C`, `B` and `C` unrelated, and the candidates p `(B, E, B)`, q
+`(D, B, B)` and s `(C, E, E)` for the arguments `(E, E, E)`: s beats p, p beats
+q, but s and q are incomparable - q is better in the first position, s in
+the other two. Overload resolution calls this ambiguous: no candidate is
+better than all the others. A round of pairwise elimination would let p
+remove q and s remove p, and leave s alone; and with s registered first it
+would leave s and q, an ambiguity. The result would depend on the order of
+registration.
+
+So `build_dispatch_tables` first computes, for each method, a matrix
+`dominates[i][j]` = `is_more_specific(overrider i, overrider j)`, and
+`select_overrider` tests each candidate against all the others: `i` wins if
+the cell's candidate mask, minus `i`, is a subset of `dominates[i]`. At most
+one candidate can pass, since the relation is asymmetric. Then:
 
 - No candidate at all: the cell is `not_implemented`. Its `pf` is the
   `fn_not_implemented` stub, so a call landing there raises `no_overrider`.
-- Exactly one survivor: that is the cell.
-- More than one survivor: the cell is `ambiguous`, whose `pf` is the
-  `fn_ambiguous` stub, unless the `n2216` option is on (below).
+- A candidate more specific than all the others: that is the cell.
+- No candidate more specific than all the others: the cell is `ambiguous`,
+  whose `pf` is the `fn_ambiguous` stub, unless the `n2216` option is on
+  (below).
 
 The matrix example from the documentation's ambiguity section shows the two
 error cells. With overriders #0 `(Matrix, SparseMatrix)` and #1
@@ -462,41 +483,61 @@ one has `11`: both apply, neither dominates.
 
 ### Step 6: the `next` pointer
 
-When a cell has a unique winner `w`, the same pass computes what `next` should
-call from inside `w`. The winner is removed from the candidates and the
-selection runs again on what is left; the result, or `not_implemented` when
-nothing is left, or `ambiguous` when several survive, is stored in
-`w->next`. `write_global_data` later copies its `pf` into the static
-`method::next<Function>` that `BOOST_OPENMETHOD_OVERRIDE`'s `next` refers to.
+`next`, called from inside an overrider `x`, calls the best of the
+candidates `x` is more specific than: the selection runs again on
+`mask & dominates[x]`, and the result, or `not_implemented` when there are
+none, or `ambiguous` when none is more specific than all the others, is what
+`next` calls. This is done for every candidate of every cell, not only for
+the winner: an overrider that wins no cell can still be entered, through
+another overrider's `next`. For the winner, the set is all the other
+candidates.
 
-`next` is stored per overrider, not per cell, and the loop overwrites it
-every time `w` wins a cell. That is sound because the value cannot differ
-between cells. If `w` is the unique maximal candidate of a cell, every other
-candidate is below it in the partial order, hence has, in every position, a
-class that is a base of `w`'s, hence is applicable in *every* cell `w` is
-applicable in. So the candidate set for `next` is always "the overriders less
-specific than `w`", whatever the cell. The loop is just a convenient place to
-compute a property of the overrider.
+The `next` of `x` is usually the same in every cell where `x` is a
+candidate, and is then stored in `x->next`. `write_global_data` later copies
+its `pf` into the static `method::next<Function>` that
+`BOOST_OPENMETHOD_OVERRIDE`'s `next` refers to, and calling `next` costs one
+indirect call.
 
-An overrider that wins no cell is never entered through the method, and its
-`next` is left untouched.
+It can differ between cells, though, because `is_more_specific` ignores the
+positions where the classes are unrelated (step 5): `x` can beat a candidate
+`y` with a class unrelated to its own in some position, and `y` is then not
+applicable in every cell `x` is. Take `D` deriving from `B` and `C`, both
+deriving from `A`, `Y` from `X`, and the overriders `(A, X)`, `(B, Y)` and
+`(C, X)`. `(B, Y)` is the best overrider for both `(B, Y)` and `(D, Y)`. In
+the first cell its `next` is `(A, X)`; in the second, `(C, X)` is also a
+candidate, beats `(A, X)`, and is beaten by `(B, Y)` - the first position,
+where `B` and `C` are unrelated, does not count.
+
+So `build_dispatch_table` compares each candidate's `next` with the one it
+recorded for it in the earlier cells. On the first difference, `x` gets a
+`next_table` with one entry per cell, filled with the `next` seen so far
+for the cells already built - the cells where `x` is not a candidate are
+never reached through its `next`. `write_global_data` writes the table
+right after the method's dispatch table and stores its offset from it in
+`method::next_offset<Function>`; `method::next<Function>` then points to
+`method::fn_next<Function>`, which finds the cell exactly as a call does and
+calls the `pf` `next_offset` words further on.
+
+With a single virtual parameter this never happens: `x` beats `y` only if
+`y`'s class is a base of its own, and then `y` is applicable wherever `x`
+is.
 
 ### Step 7: `n2216`
 
 With `initialize(n2216{})`, an ambiguous cell is resolved instead of being
 made an error, following N2216's rules: if the method's return type is a
 registered class (in which case every overrider's is, or `augment_methods`
-would have reported `missing_class`), the survivors whose return type is a
-base of another survivor's are dropped; whichever survivors remain, the last
-one in overrider order is picked. The pick is unspecified but stable across
-runs, as the option's documentation says. The cell still counts as ambiguous
-in the report, and the trace marks it `(ambiguous)`. In the matrix example the
-bottom-right cell becomes #1.
+would have reported `missing_class`), the maximal candidates - those no other
+candidate is more specific than, or all of them if, the relation not being
+transitive, they beat each other in a cycle - whose return type is a base of
+another's are dropped; whichever remain, the last one in overrider order is
+picked. The pick is unspecified but stable across runs, as the option's
+documentation says. Unless the return types left only one, the cell still
+counts as ambiguous in the report, and the trace marks it `(ambiguous)`. In
+the matrix example the bottom-right cell becomes #1.
 
-Under `n2216` the argument of step 6 no longer holds: the winner is one of
-several maximal candidates, the other maximal candidates can differ from
-cell to cell, and `w->next` ends up as whatever the last cell that chose `w`
-computed.
+`next` is selected the same way, among the candidates the overrider is more
+specific than.
 
 ### Report
 
@@ -518,8 +559,8 @@ which is what makes a uni-method call a single load.
 ## Writing the memory
 
 `write_global_data` allocates one `std::vector<word>` sized to hold every
-multi-method's `dispatch_table` plus every class's `vtbl`, and fills it in
-that order.
+multi-method's `dispatch_table` and the `next_table` of its overriders, plus
+every class's `vtbl`, and fills it in that order.
 
 For each multi-method it stores the slots and strides into the method
 object's `slots_strides` array, then copies the table, replacing each
@@ -634,12 +675,15 @@ configuration with no legitimate use, and the compiler does not look for it.
 
 **Construction time.** Forming groups costs one `is_base_of` lookup per
 (class on the axis, overrider) pair, summed over the axes, plus one map
-insertion per class. Filling the table costs one selection per cell, and a
-selection is quadratic in the number of candidates of that cell, times the
-arity for each comparison; the `next` computation repeats it once. Both
-parts are bounded by the table size times a small polynomial in the number
-of overriders, so the size argument above bounds construction time as well
-as memory.
+insertion per class. Comparing every pair of overriders, once per method,
+costs the square of their number times the arity. Filling the table then
+costs one selection per cell, and a selection tests each candidate of the
+cell against the others with one bit set operation, each the size of the
+method's overrider list; the `next` computation repeats it once per
+candidate. Both parts are bounded by the table size times a small polynomial
+in the number of overriders, so the size argument above bounds construction
+time as well as memory. A `next_table`, when there is one, is as large as
+the dispatch table.
 
 **Dispatch time.** As shown in the assembly: per virtual argument one load
 of a slot from the method object and one load from the argument's v-table;
