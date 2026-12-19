@@ -265,6 +265,25 @@ inline auto is_free(
 struct generic_compiler {
 
     struct method;
+    struct class_;
+
+    // A class and every class deriving from it: its cone.
+    struct cone_range {
+        class_* const* first = nullptr;
+        class_* const* last = nullptr;
+
+        auto begin() const -> class_* const* {
+            return first;
+        }
+
+        auto end() const -> class_* const* {
+            return last;
+        }
+
+        auto size() const -> std::size_t {
+            return static_cast<std::size_t>(last - first);
+        }
+    };
 
     struct parameter {
         struct method* method;
@@ -289,9 +308,14 @@ struct generic_compiler {
         std::size_t transitive_bases_count = 0;
         std::vector<class_*> direct_bases;
         std::vector<class_*> direct_derived;
-        // The class and every class deriving from it, sorted by address: the
-        // classes live in one vector, so that is also their order in it.
+        // The cone of the class is a range of `preorder` (see
+        // number_classes), unless multiple inheritance brings in a class
+        // numbered outside the range. Then it is `transitive_derived`, sorted
+        // on `pre`, which is otherwise left empty.
         std::vector<class_*> transitive_derived;
+        class_* const* cone_first = nullptr;
+        class_* const* cone_last = nullptr;
+        std::size_t pre = 0; // index in `preorder`
         std::vector<parameter> used_by_vp;
         // The slots occupied in this class's v-table: those of every parameter
         // allocated so far on the class or on any of its ancestors. Grows only
@@ -308,9 +332,21 @@ struct generic_compiler {
         // everything that can fail has succeeded.
         vptr_type vptr = nullptr;
 
+        auto cone() const -> cone_range {
+            return {cone_first, cone_last};
+        }
+
         auto is_base_of(const class_* other) const -> bool {
+            if (transitive_derived.empty()) {
+                // Wraps around if `other` is numbered before the class.
+                return other->pre - pre < cone().size();
+            }
+
             return std::binary_search(
-                transitive_derived.begin(), transitive_derived.end(), other);
+                transitive_derived.begin(), transitive_derived.end(), other,
+                [](const class_* a, const class_* b) {
+                    return a->pre < b->pre;
+                });
         }
 
         auto is_abstract() const -> bool {
@@ -398,6 +434,11 @@ struct generic_compiler {
     // reallocates: augment_classes() counts the classes, and reserves room for
     // exactly that many, before the first emplace_back.
     std::vector<class_> classes;
+
+    // The classes, numbered so that the cone of a class is mostly a range
+    // of them (see number_classes). Never reallocates either: the cones
+    // point into it.
+    std::vector<class_*> preorder;
 
     // What a policy's `initialize` sees for each class (the InitializeClass
     // blueprint): the type ids of one class_info, and the v-table pointer
@@ -789,6 +830,15 @@ auto operator<<(trace_stream<Compiler>& tr, const range<T>& range) -> auto& {
 }
 
 template<class Compiler>
+auto operator<<(trace_stream<Compiler>& tr, generic_compiler::cone_range cone)
+    -> auto& {
+    return write_range(
+        tr, range{cone.begin(), cone.end()},
+        [](const generic_compiler::class_* cls)
+            -> const generic_compiler::class_& { return *cls; });
+}
+
+template<class Compiler>
 auto operator<<(trace_stream<Compiler>& tr, const type_name& manip) -> auto& {
     if constexpr (Compiler::has_trace) {
         Compiler::Registry::rtti::type_name(manip.type, tr);
@@ -819,7 +869,8 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
 
     void augment_classes();
     void calculate_transitive_bases(class_& cls);
-    void calculate_transitive_derived(class_& cls);
+    void number_classes();
+    void number_class(class_& cls);
     void augment_methods();
     void assign_slots();
     void assign_tree_slots(class_& cls, std::size_t base_slot) const;
@@ -1137,9 +1188,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         }
     }
 
-    for (auto& rtc : classes) {
-        calculate_transitive_derived(rtc);
-    }
+    number_classes();
 
     if constexpr (has_trace) {
         ++tr << "Inheritance lattice:\n";
@@ -1152,48 +1201,100 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
                 indent _3(tr);
                 ++tr << "bases:      " << rtc.direct_bases << "\n";
                 ++tr << "derived:    " << rtc.direct_derived << "\n";
-                ++tr << "covariant:  " << rtc.transitive_derived << "\n";
+                ++tr << "covariant:  " << rtc.cone() << "\n";
             }
         }
     }
 }
 
+// Number the classes in depth-first preorder, each under its first direct
+// base only - the deepest one (see augment_classes). The classes numbered
+// under a class then form a range of `preorder`, starting with the class
+// itself, and that range is its cone, unless multiple inheritance makes the
+// cone reach a class numbered under another of its bases. In a tree that never
+// happens: a cone is two pointers, and `is_base_of` two comparisons.
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::calculate_transitive_derived(
-    class_& cls) {
-    if (!cls.transitive_derived.empty()) {
-        return;
-    }
+void registry<Policies...>::compiler<Options...>::number_classes() {
+    preorder.reserve(classes.size());
 
-    // The class itself, first: it also marks the class as done.
-    cls.transitive_derived.push_back(&cls);
-    std::size_t size = 1;
-
-    for (auto derived : cls.direct_derived) {
-        calculate_transitive_derived(*derived);
-        size += derived->transitive_derived.size();
-    }
-
-    // Exact in a tree; only a class reached through several paths makes it an
-    // overestimate.
-    cls.transitive_derived.reserve(size);
-
-    // Recursing bumps `class_mark`, hence the fresh mark afterwards.
-    auto mark = ++class_mark;
-    cls.mark = mark;
-
-    for (auto derived : cls.direct_derived) {
-        for (auto covariant : derived->transitive_derived) {
-            if (covariant->mark != mark) {
-                covariant->mark = mark;
-                cls.transitive_derived.push_back(covariant);
-            }
+    for (auto& cls : classes) {
+        if (cls.direct_bases.empty()) {
+            number_class(cls);
         }
     }
 
-    std::sort(cls.transitive_derived.begin(), cls.transitive_derived.end());
-    cls.transitive_derived.shrink_to_fit();
+    BOOST_ASSERT(preorder.size() == classes.size());
+
+    // A cone is its range if no class in the range derives a class outside of
+    // it: then nothing outside can be reached, and everything in the range
+    // derives from the class. So, for every class, find the lowest and highest
+    // number of a class derived directly from it, or from a class numbered
+    // under it. In reverse preorder, those are done before the class.
+    std::vector<std::pair<std::size_t, std::size_t>> reach(preorder.size());
+    std::vector<class_*> todo;
+
+    for (auto i = preorder.size(); i-- > 0;) {
+        auto& cls = *preorder[i];
+        auto lo = i, hi = i;
+
+        for (auto derived : cls.direct_derived) {
+            lo = (std::min)(lo, derived->pre);
+            hi = (std::max)(hi, derived->pre);
+
+            if (derived->direct_bases[0] == &cls) {
+                lo = (std::min)(lo, reach[derived->pre].first);
+                hi = (std::max)(hi, reach[derived->pre].second);
+            }
+        }
+
+        reach[i] = {lo, hi};
+
+        if (lo == i && hi < i + cls.cone().size()) {
+            continue;
+        }
+
+        // Collect the cone the long way, and sort it for `is_base_of`.
+        auto mark = ++class_mark;
+        cls.mark = mark;
+        todo.push_back(&cls);
+
+        while (!todo.empty()) {
+            auto covariant = todo.back();
+            todo.pop_back();
+            cls.transitive_derived.push_back(covariant);
+
+            for (auto derived : covariant->direct_derived) {
+                if (derived->mark != mark) {
+                    derived->mark = mark;
+                    todo.push_back(derived);
+                }
+            }
+        }
+
+        std::sort(
+            cls.transitive_derived.begin(), cls.transitive_derived.end(),
+            [](const class_* a, const class_* b) { return a->pre < b->pre; });
+        cls.transitive_derived.shrink_to_fit();
+        cls.cone_first = cls.transitive_derived.data();
+        cls.cone_last = cls.cone_first + cls.transitive_derived.size();
+    }
+}
+
+template<class... Policies>
+template<class... Options>
+void registry<Policies...>::compiler<Options...>::number_class(class_& cls) {
+    cls.pre = preorder.size();
+    preorder.push_back(&cls);
+
+    for (auto derived : cls.direct_derived) {
+        if (derived->direct_bases[0] == &cls) {
+            number_class(*derived);
+        }
+    }
+
+    cls.cone_first = preorder.data() + cls.pre;
+    cls.cone_last = preorder.data() + preorder.size();
 }
 
 template<class... Policies>
@@ -1495,8 +1596,8 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
         for (auto& cls : classes) {
             if (cls.direct_bases.empty() &&
                 std::none_of(
-                    cls.transitive_derived.begin(),
-                    cls.transitive_derived.end(), [](const class_* derived) {
+                    cls.cone().begin(), cls.cone().end(),
+                    [](const class_* derived) {
                         return derived->direct_bases.size() > 1;
                     })) {
                 assign_tree_slots(cls, 0);
@@ -1522,10 +1623,8 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
 
         std::stable_sort(
             order.begin(), order.end(), [](const class_* a, const class_* b) {
-                if (a->transitive_derived.size() !=
-                    b->transitive_derived.size()) {
-                    return a->transitive_derived.size() >
-                        b->transitive_derived.size();
+                if (a->cone().size() != b->cone().size()) {
+                    return a->cone().size() > b->cone().size();
                 }
 
                 return a->transitive_bases_count > b->transitive_bases_count;
@@ -1605,12 +1704,12 @@ void registry<Policies...>::compiler<Options...>::assign_slots(
     // the order in which classes are allocated cannot affect correctness.
     boost::dynamic_bitset<> unavailable;
 
-    for (auto derived : cls.transitive_derived) {
+    for (auto derived : cls.cone()) {
         merge_into(derived->used_slots, unavailable);
     }
 
     for (const auto& mp : cls.used_by_vp) {
-        auto choice = pick_slot(cls.transitive_derived, unavailable);
+        auto choice = pick_slot(cls.cone(), unavailable);
         ++tr << "in " << cls << " for "
              << type_name(mp.method->infos[0]->method_type_id) << " parameter "
              << mp.param << ": slot " << choice.slot << ", cost " << choice.cost
@@ -1619,7 +1718,7 @@ void registry<Policies...>::compiler<Options...>::assign_slots(
         set_bit(unavailable, choice.slot);
 
         // One bit, to the whole cone: `cls` is in it.
-        for (auto derived : cls.transitive_derived) {
+        for (auto derived : cls.cone()) {
             set_bit(derived->used_slots, choice.slot);
         }
     }
@@ -1650,7 +1749,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                      << "\n";
                 indent _(tr);
 
-                for (auto covariant_class : vp->transitive_derived) {
+                for (auto covariant_class : vp->cone()) {
                     ++tr << "overriders applicable to " << *covariant_class
                          << "\n";
                     bitvec mask;

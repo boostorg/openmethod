@@ -594,7 +594,7 @@ BOOST_AUTO_TEST_CASE(recorded_bases_are_every_registered_ancestor) {
 
     BOOST_TEST(d->direct_bases.size() == 1u);
     BOOST_TEST(d->transitive_bases_count == 3u);
-    BOOST_TEST(a->transitive_derived.size() == 4u);
+    BOOST_TEST(a->cone().size() == 4u);
 
     A a_obj;
     B b;

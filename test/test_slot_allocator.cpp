@@ -4,6 +4,7 @@
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <iostream>
 #include <limits>
@@ -33,6 +34,7 @@
 using namespace boost::openmethod;
 
 using class_ = detail::generic_compiler::class_;
+using cone_range = detail::generic_compiler::cone_range;
 using cc_method = detail::generic_compiler::method;
 using overrider = detail::generic_compiler::overrider;
 
@@ -72,6 +74,10 @@ auto sstr(std::vector<T> vec) {
     std::sort(vec.begin(), vec.end());
 
     return str(vec);
+}
+
+auto sstr(cone_range cone) {
+    return sstr(std::vector<class_*>(cone.begin(), cone.end()));
 }
 
 template<typename T, typename Compiler>
@@ -150,24 +156,23 @@ BOOST_AUTO_TEST_CASE(test_use_classes_linear) {
 
     BOOST_CHECK_EQUAL(sstr(base->direct_bases), empty);
     BOOST_CHECK_EQUAL(sstr(base->direct_derived), sstr(d1));
-    BOOST_CHECK_EQUAL(
-        sstr(base->transitive_derived), sstr(base, d1, d2, d3, d4, d5));
+    BOOST_CHECK_EQUAL(sstr(base->cone()), sstr(base, d1, d2, d3, d4, d5));
 
     BOOST_CHECK_EQUAL(sstr(d1->direct_derived), sstr(d2));
     BOOST_CHECK_EQUAL(sstr(d1->direct_bases), sstr(base));
-    BOOST_CHECK_EQUAL(sstr(d1->transitive_derived), sstr(d1, d2, d3, d4, d5));
+    BOOST_CHECK_EQUAL(sstr(d1->cone()), sstr(d1, d2, d3, d4, d5));
 
     BOOST_CHECK_EQUAL(sstr(d2->direct_derived), sstr(d3));
     BOOST_CHECK_EQUAL(sstr(d2->direct_bases), sstr(d1));
-    BOOST_CHECK_EQUAL(sstr(d2->transitive_derived), sstr(d2, d3, d4, d5));
+    BOOST_CHECK_EQUAL(sstr(d2->cone()), sstr(d2, d3, d4, d5));
 
     BOOST_CHECK_EQUAL(sstr(d3->direct_derived), sstr(d4));
     BOOST_CHECK_EQUAL(sstr(d3->direct_bases), sstr(d2));
-    BOOST_CHECK_EQUAL(sstr(d3->transitive_derived), sstr(d3, d4, d5));
+    BOOST_CHECK_EQUAL(sstr(d3->cone()), sstr(d3, d4, d5));
 
     BOOST_CHECK_EQUAL(sstr(d4->direct_derived), sstr(d5));
     BOOST_CHECK_EQUAL(sstr(d4->direct_bases), sstr(d3));
-    BOOST_CHECK_EQUAL(sstr(d4->transitive_derived), sstr(d4, d5));
+    BOOST_CHECK_EQUAL(sstr(d4->cone()), sstr(d4, d5));
 }
 
 // The lattice must not depend on the order in which classes are registered.
@@ -218,8 +223,7 @@ BOOST_AUTO_TEST_CASE(test_use_classes_derived_before_base) {
     BOOST_CHECK_EQUAL(sstr(base->direct_derived), sstr(d1));
     BOOST_CHECK_EQUAL(sstr(d3->direct_derived), sstr(d4));
     BOOST_CHECK_EQUAL(sstr(d4->direct_derived), sstr(d5));
-    BOOST_CHECK_EQUAL(
-        sstr(base->transitive_derived), sstr(base, d1, d2, d3, d4, d5));
+    BOOST_CHECK_EQUAL(sstr(base->cone()), sstr(base, d1, d2, d3, d4, d5));
 }
 
 BOOST_AUTO_TEST_CASE(test_use_classes_diamond) {
@@ -242,37 +246,98 @@ BOOST_AUTO_TEST_CASE(test_use_classes_diamond) {
     // A
     BOOST_REQUIRE_EQUAL(sstr(a->direct_bases), empty);
     BOOST_REQUIRE_EQUAL(sstr(a->direct_derived), sstr(ab));
-    BOOST_REQUIRE_EQUAL(sstr(a->transitive_derived), sstr(a, ab, c));
+    BOOST_REQUIRE_EQUAL(sstr(a->cone()), sstr(a, ab, c));
 
     // -----------------------------------------------------------------------
     // B
     BOOST_REQUIRE_EQUAL(sstr(b->direct_bases), empty);
     BOOST_REQUIRE_EQUAL(sstr(b->direct_derived), sstr(ab, d));
-    BOOST_REQUIRE_EQUAL(sstr(b->transitive_derived), sstr(b, ab, c, d, e));
+    BOOST_REQUIRE_EQUAL(sstr(b->cone()), sstr(b, ab, c, d, e));
 
     // -----------------------------------------------------------------------
     // AB
     BOOST_REQUIRE_EQUAL(sstr(ab->direct_bases), sstr(a, b));
     BOOST_REQUIRE_EQUAL(sstr(ab->direct_derived), sstr(c));
-    BOOST_REQUIRE_EQUAL(sstr(ab->transitive_derived), sstr(ab, c));
+    BOOST_REQUIRE_EQUAL(sstr(ab->cone()), sstr(ab, c));
 
     // -----------------------------------------------------------------------
     // C
     BOOST_REQUIRE_EQUAL(sstr(c->direct_bases), sstr(ab));
     BOOST_REQUIRE_EQUAL(sstr(c->direct_derived), empty);
-    BOOST_REQUIRE_EQUAL(sstr(c->transitive_derived), sstr(c));
+    BOOST_REQUIRE_EQUAL(sstr(c->cone()), sstr(c));
 
     // -----------------------------------------------------------------------
     // D
     BOOST_REQUIRE_EQUAL(sstr(d->direct_bases), sstr(b));
     BOOST_REQUIRE_EQUAL(sstr(d->direct_derived), sstr(e));
-    BOOST_REQUIRE_EQUAL(sstr(d->transitive_derived), sstr(d, e));
+    BOOST_REQUIRE_EQUAL(sstr(d->cone()), sstr(d, e));
 
     // -----------------------------------------------------------------------
     // E
     BOOST_REQUIRE_EQUAL(sstr(e->direct_bases), sstr(d));
     BOOST_REQUIRE_EQUAL(sstr(e->direct_derived), empty);
-    BOOST_REQUIRE_EQUAL(sstr(e->transitive_derived), sstr(e));
+    BOOST_REQUIRE_EQUAL(sstr(e->cone()), sstr(e));
+}
+
+// A cone is a range of the classes, numbered in preorder under each class's
+// first direct base, unless multiple inheritance reaches a class numbered
+// under another base: then it is a sorted list. Either way, check every pair
+// against std::is_base_of, and that the diamond exercises both shapes.
+template<class... Classes>
+struct check_cones {
+    static constexpr std::size_t n = sizeof...(Classes);
+
+    template<class Base>
+    static auto row() {
+        return std::array<bool, n>{std::is_base_of_v<Base, Classes>...};
+    }
+
+    template<class Compiler>
+    static void run(const Compiler& comp) {
+        const class_* classes[] = {get_class<Classes>(comp)...};
+        const std::array<std::array<bool, n>, n> expected{row<Classes>()...};
+        std::size_t listed = 0;
+
+        for (std::size_t i = 0; i < n; ++i) {
+            std::size_t members = 0;
+
+            for (std::size_t j = 0; j < n; ++j) {
+                BOOST_TEST(
+                    classes[i]->is_base_of(classes[j]) == expected[i][j]);
+                members += expected[i][j];
+            }
+
+            BOOST_TEST(classes[i]->cone().size() == members);
+
+            for (auto covariant : classes[i]->cone()) {
+                BOOST_TEST(classes[i]->is_base_of(covariant));
+            }
+
+            listed += !classes[i]->transitive_derived.empty();
+        }
+
+        BOOST_TEST(listed > 0u);
+    }
+};
+
+BOOST_AUTO_TEST_CASE(test_cones_diamond) {
+    using namespace diamond;
+
+    {
+        using test_registry = test_registry_<__COUNTER__>;
+        BOOST_OPENMETHOD_REGISTER(
+            use_classes<A, B, AB, C, D, E, test_registry>);
+        auto comp = initialize<test_registry>();
+        check_cones<A, B, AB, C, D, E>::run(comp);
+    }
+
+    {
+        using test_registry = test_registry_<__COUNTER__>;
+        BOOST_OPENMETHOD_REGISTER(
+            use_classes<E, D, C, AB, B, A, test_registry>);
+        auto comp = initialize<test_registry>();
+        check_cones<A, B, AB, C, D, E>::run(comp);
+    }
 }
 
 /// ============================================================================
@@ -433,7 +498,7 @@ void check_slots(const Compiler& comp) {
 
     for (const auto& cls : comp.classes) {
         for (const auto& mp : cls.used_by_vp) {
-            for (auto derived : cls.transitive_derived) {
+            for (auto derived : cls.cone()) {
                 held[derived].push_back(mp.method->slots[mp.param]);
             }
         }
