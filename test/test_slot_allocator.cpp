@@ -16,7 +16,6 @@
 #include <type_traits>
 #include <typeinfo>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -69,8 +68,10 @@ auto sstr(Ts... args) {
 }
 
 template<typename T>
-auto sstr(const std::unordered_set<T>& container) {
-    return sstr(std::vector<T>(container.begin(), container.end()));
+auto sstr(std::vector<T> vec) {
+    std::sort(vec.begin(), vec.end());
+
+    return str(vec);
 }
 
 template<typename T, typename Compiler>
@@ -207,8 +208,12 @@ BOOST_AUTO_TEST_CASE(test_use_classes_derived_before_base) {
     // D3 is an *indirect* base of D5, and must not appear here.
     BOOST_CHECK_EQUAL(sstr(d5->direct_bases), sstr(d4));
 
-    BOOST_CHECK_EQUAL(sstr(d5->transitive_bases), sstr(base, d1, d2, d3, d4));
-    BOOST_CHECK_EQUAL(sstr(d4->transitive_bases), sstr(base, d1, d2, d3));
+    BOOST_TEST(d5->transitive_bases_count == 5u);
+    BOOST_TEST(d4->transitive_bases_count == 4u);
+
+    for (auto ancestor : {base, d1, d2, d3, d4}) {
+        BOOST_TEST(ancestor->is_base_of(d5));
+    }
 
     BOOST_CHECK_EQUAL(sstr(base->direct_derived), sstr(d1));
     BOOST_CHECK_EQUAL(sstr(d3->direct_derived), sstr(d4));

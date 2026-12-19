@@ -13,7 +13,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <deque>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -21,7 +20,6 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -273,8 +271,10 @@ struct generic_compiler {
         std::size_t param;
     };
 
+    // There is one per slot of every v-table, so keep it small: 32 bits are
+    // plenty for the number of methods, of virtual parameters, and of groups.
     struct vtbl_entry {
-        std::size_t method_index, vp_index, group_index;
+        std::uint32_t method_index, vp_index, group_index;
     };
 
     struct class_ {
@@ -282,10 +282,16 @@ struct generic_compiler {
         // What the records declared, before the closure is computed; emptied by
         // calculate_transitive_bases.
         std::vector<class_*> declared_bases;
+        // Every ancestor of the class. Needed only to work out `direct_bases`,
+        // and emptied right after, to keep only its size in
+        // `transitive_bases_count`.
         std::vector<class_*> transitive_bases;
+        std::size_t transitive_bases_count = 0;
         std::vector<class_*> direct_bases;
         std::vector<class_*> direct_derived;
-        std::unordered_set<class_*> transitive_derived;
+        // The class and every class deriving from it, sorted by address: the
+        // classes live in one vector, so that is also their order in it.
+        std::vector<class_*> transitive_derived;
         std::vector<parameter> used_by_vp;
         // The slots occupied in this class's v-table: those of every parameter
         // allocated so far on the class or on any of its ancestors. Grows only
@@ -302,8 +308,9 @@ struct generic_compiler {
         // everything that can fail has succeeded.
         vptr_type vptr = nullptr;
 
-        auto is_base_of(class_* other) const -> bool {
-            return transitive_derived.find(other) != transitive_derived.end();
+        auto is_base_of(const class_* other) const -> bool {
+            return std::binary_search(
+                transitive_derived.begin(), transitive_derived.end(), other);
         }
 
         auto is_abstract() const -> bool {
@@ -386,7 +393,11 @@ struct generic_compiler {
         return nullptr;
     }
 
-    std::deque<class_> classes;
+    // A class_ is referred to by address - from class_map, from the other
+    // class_ objects, from methods and overriders - so `classes` never
+    // reallocates: augment_classes() counts the classes, and reserves room for
+    // exactly that many, before the first emplace_back.
+    std::vector<class_> classes;
 
     // What a policy's `initialize` sees for each class (the InitializeClass
     // blueprint): the type ids of one class_info, and the v-table pointer
@@ -449,8 +460,8 @@ struct generic_compiler {
         const_class_iterator() = default;
 
         const_class_iterator(
-            std::deque<class_>::const_iterator class_iter,
-            std::deque<class_>::const_iterator class_end) :
+            std::vector<class_>::const_iterator class_iter,
+            std::vector<class_>::const_iterator class_end) :
             class_iter_(class_iter), class_end_(class_end) {
             if (class_iter_ != class_end_) {
                 ci_iter_ = class_iter_->ci.begin();
@@ -506,8 +517,8 @@ struct generic_compiler {
             }
         }
 
-        std::deque<class_>::const_iterator class_iter_;
-        std::deque<class_>::const_iterator class_end_;
+        std::vector<class_>::const_iterator class_iter_;
+        std::vector<class_>::const_iterator class_end_;
         std::vector<detail::class_info*>::const_iterator ci_iter_;
     };
 
@@ -519,7 +530,9 @@ struct generic_compiler {
         return const_class_iterator(classes.end(), classes.end());
     }
 
-    std::deque<method> methods;
+    // Referred to by address, like `classes`; augment_methods() reserves room
+    // for every method_info.
+    std::vector<method> methods;
     std::size_t class_mark = 0;
     bool compilation_done = false;
 };
@@ -806,7 +819,7 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
 
     void augment_classes();
     void calculate_transitive_bases(class_& cls);
-    void calculate_transitive_derived(class_& cls) const;
+    void calculate_transitive_derived(class_& cls);
     void augment_methods();
     void assign_slots();
     void assign_tree_slots(class_& cls, std::size_t base_slot) const;
@@ -987,11 +1000,22 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         // The standard does not guarantee that there is exactly one
         // type_info object per class. However, it guarantees that the
         // type_index for a class has a unique value.
+        //
+        // `classes` must not reallocate, so count the classes before creating
+        // any. The class_infos are no bound worth reserving for: there is one
+        // per class listed in a registration, and `use_classes<D, B>` lists
+        // `B` as well as `D`.
         for (auto& cr : registry::static_::st.classes) {
             if constexpr (has_deferred_static_rtti) {
                 static_cast<deferred_class_info&>(cr).resolve_type_ids();
             }
 
+            class_map.try_emplace(rtti::type_index(cr.type), nullptr);
+        }
+
+        classes.reserve(class_map.size());
+
+        for (auto& cr : registry::static_::st.classes) {
             {
                 indent _(tr);
                 ++tr << type_name(cr.type) << ": "
@@ -1003,6 +1027,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
             auto& rtc = class_map[rtti::type_index(cr.type)];
 
             if (rtc == nullptr) {
+                BOOST_ASSERT(classes.size() < classes.capacity());
                 rtc = &classes.emplace_back();
             }
 
@@ -1100,7 +1125,13 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         }
     }
 
+    // From here on only the number of bases matters (assign_slots orders the
+    // classes by it). Release the lists before building the other closure, so
+    // that the two are never held at once.
     for (auto& rtc : classes) {
+        rtc.transitive_bases_count = rtc.transitive_bases.size();
+        std::vector<class_*>().swap(rtc.transitive_bases);
+
         for (auto rtb : rtc.direct_bases) {
             rtb->direct_derived.push_back(&rtc);
         }
@@ -1130,24 +1161,39 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::calculate_transitive_derived(
-    class_& cls) const {
+    class_& cls) {
     if (!cls.transitive_derived.empty()) {
         return;
     }
 
-    cls.transitive_derived.insert(&cls);
+    // The class itself, first: it also marks the class as done.
+    cls.transitive_derived.push_back(&cls);
+    std::size_t size = 1;
 
     for (auto derived : cls.direct_derived) {
-        if (derived->transitive_derived.empty()) {
-            calculate_transitive_derived(*derived);
-        }
-
-        std::copy(
-            derived->transitive_derived.begin(),
-            derived->transitive_derived.end(),
-            std::inserter(
-                cls.transitive_derived, cls.transitive_derived.end()));
+        calculate_transitive_derived(*derived);
+        size += derived->transitive_derived.size();
     }
+
+    // Exact in a tree; only a class reached through several paths makes it an
+    // overestimate.
+    cls.transitive_derived.reserve(size);
+
+    // Recursing bumps `class_mark`, hence the fresh mark afterwards.
+    auto mark = ++class_mark;
+    cls.mark = mark;
+
+    for (auto derived : cls.direct_derived) {
+        for (auto covariant : derived->transitive_derived) {
+            if (covariant->mark != mark) {
+                covariant->mark = mark;
+                cls.transitive_derived.push_back(covariant);
+            }
+        }
+    }
+
+    std::sort(cls.transitive_derived.begin(), cls.transitive_derived.end());
+    cls.transitive_derived.shrink_to_fit();
 }
 
 template<class... Policies>
@@ -1175,12 +1221,14 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
     // working state for that method; the others get their slots_strides
     // copied from it later.
     std::map<type_index_type, method*> method_map;
+    methods.reserve(registry::static_::st.methods.size());
 
     for (auto& info : registry::static_::st.methods) {
         auto key = rtti::type_index(info.method_type_id);
         auto [iter, inserted] = method_map.try_emplace(key, nullptr);
 
         if (inserted) {
+            BOOST_ASSERT(methods.size() < methods.capacity());
             methods.emplace_back();
             iter->second = &methods.back();
         }
@@ -1480,7 +1528,7 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
                         b->transitive_derived.size();
                 }
 
-                return a->transitive_bases.size() > b->transitive_bases.size();
+                return a->transitive_bases_count > b->transitive_bases_count;
             });
 
         for (auto cls : order) {
@@ -1612,9 +1660,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                     indent _2(tr);
 
                     for (auto& spec : m.overriders) {
-                        if (spec.vp[dim]->transitive_derived.find(
-                                covariant_class) !=
-                            spec.vp[dim]->transitive_derived.end()) {
+                        if (spec.vp[dim]->is_base_of(covariant_class)) {
                             ++tr << type_name(spec.info->type) << "\n";
                             mask[group_index] = 1;
                         }
@@ -1657,9 +1703,9 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                     indent _(tr);
                     ++tr << type_name(cls->ci[0]->type) << "\n";
                     auto& entry = cls->vtbl[m.slots[dim] - cls->first_slot];
-                    entry.method_index = m.index;
-                    entry.vp_index = dim;
-                    entry.group_index = group_num;
+                    entry.method_index = static_cast<std::uint32_t>(m.index);
+                    entry.vp_index = static_cast<std::uint32_t>(dim);
+                    entry.group_index = static_cast<std::uint32_t>(group_num);
                 }
 
                 ++group_num;
@@ -2129,12 +2175,9 @@ auto registry<Policies...>::compiler<Options...>::is_more_specific(
 
     for (; a_iter != a_last; ++a_iter, ++b_iter) {
         if (*a_iter != *b_iter) {
-            if ((*b_iter)->transitive_derived.find(*a_iter) !=
-                (*b_iter)->transitive_derived.end()) {
+            if ((*b_iter)->is_base_of(*a_iter)) {
                 result = true;
-            } else if (
-                (*a_iter)->transitive_derived.find(*b_iter) !=
-                (*a_iter)->transitive_derived.end()) {
+            } else if ((*a_iter)->is_base_of(*b_iter)) {
                 return false;
             }
         }
@@ -2153,8 +2196,7 @@ auto registry<Policies...>::compiler<Options...>::is_base(
 
     for (; a_iter != a_last; ++a_iter, ++b_iter) {
         if (*a_iter != *b_iter) {
-            if ((*a_iter)->transitive_derived.find(*b_iter) ==
-                (*a_iter)->transitive_derived.end()) {
+            if (!(*a_iter)->is_base_of(*b_iter)) {
                 return false;
             } else {
                 result = true;
