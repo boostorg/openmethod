@@ -593,7 +593,7 @@ BOOST_AUTO_TEST_CASE(recorded_bases_are_every_registered_ancestor) {
         test_registry::rtti::type_index(test_registry::rtti::static_type<D>()));
 
     BOOST_TEST(d->direct_bases.size() == 1u);
-    BOOST_TEST(d->transitive_bases_count == 3u);
+    BOOST_TEST(d->ancestor_count == 3u);
     BOOST_TEST(a->cone().size() == 4u);
 
     A a_obj;
@@ -1186,7 +1186,7 @@ BOOST_AUTO_TEST_CASE(a_base_outside_the_scan_is_registered) {
         test_registry::rtti::type_index(
             test_registry::rtti::static_type<plugin::Bulldog>()));
     BOOST_TEST(bulldog->direct_bases.size() == 1u);
-    BOOST_TEST(bulldog->transitive_bases_count == 2u);
+    BOOST_TEST(bulldog->ancestor_count == 2u);
 
     plugin::Bulldog bulldog_obj;
     // Dog's overrider, not Animal's: the edge to Dog survived.
@@ -1407,7 +1407,7 @@ BOOST_AUTO_TEST_CASE(deep_and_wide_hierarchies_are_within_budget) {
         test_registry::rtti::type_index(
             test_registry::rtti::static_type<C60>()));
     BOOST_TEST(c60->direct_bases.size() == 1u);
-    BOOST_TEST(c60->transitive_bases_count == 60u);
+    BOOST_TEST(c60->ancestor_count == 60u);
 
     C60 c60_obj;
     C29 c29;

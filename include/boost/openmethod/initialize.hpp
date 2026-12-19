@@ -299,20 +299,20 @@ struct generic_compiler {
     struct class_ {
         std::vector<detail::class_info*> ci;
         // What the records declared, before the closure is computed; emptied by
-        // calculate_transitive_bases.
+        // calculate_ancestors.
         std::vector<class_*> declared_bases;
         // Every ancestor of the class. Needed only to work out `direct_bases`,
         // and emptied right after, to keep only its size in
-        // `transitive_bases_count`.
-        std::vector<class_*> transitive_bases;
-        std::size_t transitive_bases_count = 0;
+        // `ancestor_count`.
+        std::vector<class_*> ancestors;
+        std::size_t ancestor_count = 0;
         std::vector<class_*> direct_bases;
         std::vector<class_*> direct_derived;
-        // The cone of the class is a range of `preorder` (see
-        // number_classes), unless multiple inheritance brings in a class
-        // numbered outside the range. Then it is `transitive_derived`, sorted
-        // on `pre`, which is otherwise left empty.
-        std::vector<class_*> transitive_derived;
+        // The cone of the class (see cone()) is usually a range of `preorder`
+        // (see number_classes). When multiple inheritance brings in a class
+        // numbered outside that range, the cone is held here instead, sorted
+        // on `pre`. Empty otherwise.
+        std::vector<class_*> split_cone;
         class_* const* cone_first = nullptr;
         class_* const* cone_last = nullptr;
         std::size_t pre = 0; // index in `preorder`
@@ -324,7 +324,7 @@ struct generic_compiler {
         boost::dynamic_bitset<> used_slots;
         std::size_t first_slot = 0;
         std::size_t mark = 0; // temporary mark to detect cycles
-        bool transitive_bases_done = false;
+        bool ancestors_done = false;
         std::vector<vtbl_entry> vtbl;
         // The v-table pointer initialize() is about to install for the class.
         // Staged here by write_global_data(), where the policies read it (see
@@ -337,13 +337,13 @@ struct generic_compiler {
         }
 
         auto is_base_of(const class_* other) const -> bool {
-            if (transitive_derived.empty()) {
+            if (split_cone.empty()) {
                 // Wraps around if `other` is numbered before the class.
                 return other->pre - pre < cone().size();
             }
 
             return std::binary_search(
-                transitive_derived.begin(), transitive_derived.end(), other,
+                split_cone.begin(), split_cone.end(), other,
                 [](const class_* a, const class_* b) {
                     return a->pre < b->pre;
                 });
@@ -868,7 +868,7 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
     void install_global_tables();
 
     void augment_classes();
-    void calculate_transitive_bases(class_& cls);
+    void calculate_ancestors(class_& cls);
     void number_classes();
     void number_class(class_& cls);
     void augment_methods();
@@ -1002,21 +1002,21 @@ registry<Policies...>::compiler<Options...>::compiler(Options... opts) :
 
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::calculate_transitive_bases(
+void registry<Policies...>::compiler<Options...>::calculate_ancestors(
     class_& cls) {
-    if (cls.transitive_bases_done) {
+    if (cls.ancestors_done) {
         return;
     }
 
     // Set before recursing. Inheritance cannot cycle, so this only guards
     // against a malformed set of records.
-    cls.transitive_bases_done = true;
+    cls.ancestors_done = true;
 
     // Complete every declared base first, so that merging them below sees
     // their full closure. Recursing bumps `class_mark`, hence the fresh mark
     // afterwards.
     for (auto base : cls.declared_bases) {
-        calculate_transitive_bases(*base);
+        calculate_ancestors(*base);
     }
 
     auto mark = ++class_mark;
@@ -1024,13 +1024,13 @@ void registry<Policies...>::compiler<Options...>::calculate_transitive_bases(
     for (auto base : cls.declared_bases) {
         if (base->mark != mark) {
             base->mark = mark;
-            cls.transitive_bases.push_back(base);
+            cls.ancestors.push_back(base);
         }
 
-        for (auto base_base : base->transitive_bases) {
+        for (auto base_base : base->ancestors) {
             if (base_base->mark != mark) {
                 base_base->mark = mark;
-                cls.transitive_bases.push_back(base_base);
+                cls.ancestors.push_back(base_base);
             }
         }
     }
@@ -1141,20 +1141,19 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
     // closure. This is done here rather than while reading the records because
     // a record's bases are only as informative as the records already seen: a
     // class registered before its own bases would otherwise be left with a
-    // short list. That matters beyond `transitive_bases` itself, because the
+    // short list. That matters beyond `ancestors` itself, because the
     // direct-base derivation below sorts on its size.
 
     for (auto& rtc : classes) {
-        calculate_transitive_bases(rtc);
+        calculate_ancestors(rtc);
     }
 
     for (auto& rtc : classes) {
         // Sort base classes by number of transitive bases. This ensures that a
         // base class is never preceded by one if its own base classes.
         std::sort(
-            rtc.transitive_bases.begin(), rtc.transitive_bases.end(),
-            [](auto a, auto b) {
-                return a->transitive_bases.size() > b->transitive_bases.size();
+            rtc.ancestors.begin(), rtc.ancestors.end(), [](auto a, auto b) {
+                return a->ancestors.size() > b->ancestors.size();
             });
         auto mark = ++class_mark;
 
@@ -1163,14 +1162,14 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         // them. Continue with the next base that is not marked. It is the
         // next direct base. And so on...
 
-        for (auto rtb : rtc.transitive_bases) {
+        for (auto rtb : rtc.ancestors) {
             if (rtb->mark == mark) {
                 continue;
             }
 
             rtc.direct_bases.push_back(rtb);
 
-            for (auto rtbb : rtb->transitive_bases) {
+            for (auto rtbb : rtb->ancestors) {
                 rtbb->mark = mark;
             }
         }
@@ -1180,8 +1179,8 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
     // classes by it). Release the lists before building the other closure, so
     // that the two are never held at once.
     for (auto& rtc : classes) {
-        rtc.transitive_bases_count = rtc.transitive_bases.size();
-        std::vector<class_*>().swap(rtc.transitive_bases);
+        rtc.ancestor_count = rtc.ancestors.size();
+        std::vector<class_*>().swap(rtc.ancestors);
 
         for (auto rtb : rtc.direct_bases) {
             rtb->direct_derived.push_back(&rtc);
@@ -1201,7 +1200,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
                 indent _3(tr);
                 ++tr << "bases:      " << rtc.direct_bases << "\n";
                 ++tr << "derived:    " << rtc.direct_derived << "\n";
-                ++tr << "covariant:  " << rtc.cone() << "\n";
+                ++tr << "cone:       " << rtc.cone() << "\n";
             }
         }
     }
@@ -1260,11 +1259,11 @@ void registry<Policies...>::compiler<Options...>::number_classes() {
         todo.push_back(&cls);
 
         while (!todo.empty()) {
-            auto covariant = todo.back();
+            auto descendant = todo.back();
             todo.pop_back();
-            cls.transitive_derived.push_back(covariant);
+            cls.split_cone.push_back(descendant);
 
-            for (auto derived : covariant->direct_derived) {
+            for (auto derived : descendant->direct_derived) {
                 if (derived->mark != mark) {
                     derived->mark = mark;
                     todo.push_back(derived);
@@ -1273,11 +1272,11 @@ void registry<Policies...>::compiler<Options...>::number_classes() {
         }
 
         std::sort(
-            cls.transitive_derived.begin(), cls.transitive_derived.end(),
+            cls.split_cone.begin(), cls.split_cone.end(),
             [](const class_* a, const class_* b) { return a->pre < b->pre; });
-        cls.transitive_derived.shrink_to_fit();
-        cls.cone_first = cls.transitive_derived.data();
-        cls.cone_last = cls.cone_first + cls.transitive_derived.size();
+        cls.split_cone.shrink_to_fit();
+        cls.cone_first = cls.split_cone.data();
+        cls.cone_last = cls.cone_first + cls.split_cone.size();
     }
 }
 
@@ -1627,7 +1626,7 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
                     return a->cone().size() > b->cone().size();
                 }
 
-                return a->transitive_bases_count > b->transitive_bases_count;
+                return a->ancestor_count > b->ancestor_count;
             });
 
         for (auto cls : order) {
@@ -1749,9 +1748,8 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                      << "\n";
                 indent _(tr);
 
-                for (auto covariant_class : vp->cone()) {
-                    ++tr << "overriders applicable to " << *covariant_class
-                         << "\n";
+                for (auto arg_class : vp->cone()) {
+                    ++tr << "overriders applicable to " << *arg_class << "\n";
                     bitvec mask;
                     mask.resize(m.overriders.size());
 
@@ -1759,7 +1757,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                     indent _2(tr);
 
                     for (auto& spec : m.overriders) {
-                        if (spec.vp[dim]->is_base_of(covariant_class)) {
+                        if (spec.vp[dim]->is_base_of(arg_class)) {
                             ++tr << type_name(spec.info->type) << "\n";
                             mask[group_index] = 1;
                         }
@@ -1767,9 +1765,9 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                     }
 
                     auto& group = dim_group[mask];
-                    group.classes.push_back(covariant_class);
-                    group.has_concrete_classes = group.has_concrete_classes ||
-                        !covariant_class->is_abstract();
+                    group.classes.push_back(arg_class);
+                    group.has_concrete_classes =
+                        group.has_concrete_classes || !arg_class->is_abstract();
 
                     ++tr << "-> mask: " << mask << "\n";
                 }

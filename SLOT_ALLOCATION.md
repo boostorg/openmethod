@@ -10,7 +10,7 @@ Every virtual parameter of every method needs a *slot*. When a method is
 called, the dispatcher reads `vptr[slot]` from the v-table of the argument's
 dynamic class, so the slot of a parameter declared on class `X` is occupied
 in the v-table of `X` and of every class deriving from `X`. Call that set of
-classes the *cone* of `X` (in the compiler it is `transitive_derived`, which
+classes the *cone* of `X` (in the compiler it is `class_::cone()`, which
 includes `X` itself).
 
 Two parameters may share a slot number only if no v-table has to hold both,

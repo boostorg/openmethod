@@ -258,10 +258,13 @@ A Debug build (runtime checks on) adds a test of the registry's
 `write_global_data`, which turns the result into the memory block above. The
 first two steps produce what the table builder consumes:
 
-- For every class, `class_::transitive_derived`: the class itself and every
-  class deriving from it, directly or not (`SLOT_ALLOCATION.md` calls this
-  the class's *cone*; the trace prints it as `covariant`).
-  `class_::is_base_of(x)` is membership of `x` in that set, so it is true for
+- For every class, `class_::cone()`: the class itself and every class
+  deriving from it, directly or not (`SLOT_ALLOCATION.md` calls this the
+  class's *cone*; the trace prints it as `cone`). The classes are
+  numbered in depth-first preorder, each under its deepest direct base, so a
+  cone is usually a range of that numbering; only a cone that multiple
+  inheritance splits is stored as a list, `class_::split_cone`.
+  `class_::is_base_of(x)` is membership of `x` in the cone, so it is true for
   the class itself.
 - For every method, `method::vp`: the class of each virtual parameter, in
   order; `method::overriders`, each with its own `vp`; and two synthetic
@@ -284,16 +287,16 @@ set over the method's overriders, with bit k set if overrider k is applicable
 to c in position d, that is, if `overriders[k].vp[d]->is_base_of(c)`.
 
 ```c++
-for (auto covariant_class : vp->transitive_derived) {
+for (auto arg_class : vp->cone()) {
     bitvec mask(m.overriders.size());
     std::size_t k = 0;
     for (auto& spec : m.overriders) {
-        if (spec.vp[dim]->is_base_of(covariant_class)) mask[k] = 1;
+        if (spec.vp[dim]->is_base_of(arg_class)) mask[k] = 1;
         ++k;
     }
     auto& group = dim_group[mask];       // group_map = std::map<bitvec, group>
-    group.classes.push_back(covariant_class);
-    group.has_concrete_classes |= !covariant_class->is_abstract();
+    group.classes.push_back(arg_class);
+    group.has_concrete_classes |= !arg_class->is_abstract();
 }
 ```
 
