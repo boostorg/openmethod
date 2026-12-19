@@ -213,8 +213,8 @@ BOOST_AUTO_TEST_CASE(test_use_classes_derived_before_base) {
     // D3 is an *indirect* base of D5, and must not appear here.
     BOOST_CHECK_EQUAL(sstr(d5->direct_bases), sstr(d4));
 
-    BOOST_TEST(d5->transitive_bases_count == 5u);
-    BOOST_TEST(d4->transitive_bases_count == 4u);
+    BOOST_TEST(d5->ancestor_count == 5u);
+    BOOST_TEST(d4->ancestor_count == 4u);
 
     for (auto ancestor : {base, d1, d2, d3, d4}) {
         BOOST_TEST(ancestor->is_base_of(d5));
@@ -309,11 +309,11 @@ struct check_cones {
 
             BOOST_TEST(classes[i]->cone().size() == members);
 
-            for (auto covariant : classes[i]->cone()) {
-                BOOST_TEST(classes[i]->is_base_of(covariant));
+            for (auto member : classes[i]->cone()) {
+                BOOST_TEST(classes[i]->is_base_of(member));
             }
 
-            listed += !classes[i]->transitive_derived.empty();
+            listed += !classes[i]->split_cone.empty();
         }
 
         BOOST_TEST(listed > 0u);
