@@ -2,10 +2,10 @@
     "key": "openmethod",
     "name": "OpenMethod",
     "authors": [
-        "Jean-Louis Leroy"
+        "Jean-Louis Leroy <jl -at- leroy.nyc>"
     ],
     "maintainers": [
-        "Jean-Louis Leroy"
+        "Jean-Louis Leroy <jl -at- leroy.nyc>"
     ],
     "description": "Open-methods are virtual functions that exist outside of classes, as free-standing functions. They make it possible to add polymorphic behavior to existing classes, without modifying them. This implementation supports single and multiple dispatch.",
     "category": [
