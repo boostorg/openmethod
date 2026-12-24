@@ -25,6 +25,7 @@
 #include <boost/openmethod/macros.hpp>
 
 #include <meta>
+#include <vector>
 
 namespace boost::openmethod {
 
@@ -170,6 +171,66 @@ consteval auto parse(token_sequence s) -> signature {
     return result;
 }
 
+// The parameters of `list`, a parenthesized parameter list, split at its
+// top-level commas.
+consteval auto split_parameters(token_sequence list)
+    -> std::vector<token_sequence> {
+    std::vector<token_sequence> result(1);
+    int depth = 0;
+
+    for (std::size_t i = 1; i + 1 < list.size(); ++i) {
+        auto t = list[i];
+
+        if (is(t, punctuator::left_paren) || is(t, punctuator::left_square) ||
+            is(t, punctuator::left_brace) || is(t, ^^{ < })) {
+            ++depth;
+        } else if (
+            is(t, punctuator::right_paren) || is(t, punctuator::right_square) ||
+            is(t, punctuator::right_brace) || is(t, ^^{ > })) {
+            --depth;
+        } else if (is(t, ^^{ >> })) {
+            depth -= 2;
+        } else if (depth == 0 && is(t, punctuator::comma)) {
+            result.emplace_back();
+
+            continue;
+        }
+
+        result.back() += t;
+    }
+
+    if (result.size() == 1 && result[0].empty()) {
+        result.clear();
+    }
+
+    return result;
+}
+
+// A parameter without its name, if it has one: a last identifier that follows
+// a type.
+consteval auto parameter_type(token_sequence p) -> token_sequence {
+    if (p.size() < 2 || token_kind_of(p.back()) != token_kind::identifier) {
+        return p;
+    }
+
+    auto before = p[p.size() - 2];
+
+    for (auto keyword :
+         {^^{ const }, ^^{ volatile }, ^^{ struct }, ^^{ class }, ^^{ union },
+          ^^{ enum }, ^^{ typename }}) {
+        if (is(before, keyword)) {
+            return p;
+        }
+    }
+
+    if (is(before, punctuator::colon_colon) || is(before, ^^{ < }) ||
+        is(before, punctuator::comma)) {
+        return p;
+    }
+
+    return p.subseq(0, p.size() - 1);
+}
+
 } // namespace detail::tokens
 
 __macro declare_method(std::meta::token_sequence declaration) {
@@ -185,6 +246,22 @@ __macro declare_method(std::meta::token_sequence declaration) {
 
     if (sig.rest.size() > 1) {
         registry = ^^{ , } + sig.rest.subseq(1);
+    }
+
+    // The forwarder takes what `fn` takes: the declared parameters, without
+    // `virtual_`.
+    auto forwarder_parameters = list_builder(^^{ , });
+    auto forwarder_arguments = list_builder(^^{ , });
+    int position = 0;
+
+    for (auto parameter : split_parameters(sig.parameters)) {
+        auto type = ^^{
+            ::boost::openmethod::detail::remove_virtual_<
+                \(parameter_type(parameter))>
+        };
+        auto name = id("p", position++);
+        forwarder_parameters += ^^{ \(type) \(name) };
+        forwarder_arguments += ^^{ ::std::forward<\(type)>(\(name)) };
     }
 
     auto tag = sig.generated("");
@@ -207,12 +284,9 @@ __macro declare_method(std::meta::token_sequence declaration) {
             \(sig.generated("_guide_any_registry"))(
                 ForwarderParameters&&... args);
 
-        template<typename... ForwarderParameters>
-        inline auto \(id(sig.name))(ForwarderParameters&&... args) ->
-            typename ::boost::openmethod::detail::enable_forwarder<
-                void, \(type), \(sig.return_type),
-                ForwarderParameters...>::type {
-            return \(type)::fn(::std::forward<ForwarderParameters>(args)...);
+        inline auto \(id(sig.name))(\(token_sequence(forwarder_parameters)))
+            -> \(sig.return_type) {
+            return \(type)::fn(\(token_sequence(forwarder_arguments)));
         }
 
         template<typename...>

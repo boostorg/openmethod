@@ -52,9 +52,9 @@ HEADERS = headers()
 
 def run(name):
     files = list(HEADERS)
-    files.append({
-        "filename": "token_macros.hpp",
-        "contents": (HERE / "token_macros.hpp").read_text()})
+    files += [
+        {"filename": p.name, "contents": p.read_text()}
+        for p in HERE.glob("*.hpp")]
     body = {
         "source": Path(name).read_text(),
         "files": files,
