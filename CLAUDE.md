@@ -643,8 +643,10 @@ that is what lets a method mix a class that has an affinity with one that has no
 `detail::param_registry` says what a parameter carries - **what it carries, never its class's
 affinity**: a spelled `virtual_ptr<B, a_registry>` decides the method's registry even though `B`
 declares nothing. `detail::agreed_registry` folds them, adopters abstaining. A method that names a
-registry requires every carrier to carry that one (`validate_method_parameter`, all four shapes);
-one that names none takes what the carriers agree on, or the macro default.
+registry accepts any carrier - a parameter carrying another registry dispatches in it, see *Mixed
+registries* below; one that names none takes what the carriers agree on, or the macro default, and
+carriers that disagree are an error there ("carry conflicting registries"), which is what forces
+a mixed method to name its registry.
 
 **The answer is memoized, so every question carries a `Question` tag.** A class mentioned before
 it is complete - `virtual_ptr<Node>` as a member of `Node`, or through a forward declaration - is
@@ -673,11 +675,11 @@ is the strict fold, deliberately *not* `agreed_registry`.
 Two things declare no affinity - but declaring none is not the same as contributing none, and the
 interop shapes differ from one another. What each does, with the method on another registry:
 
-| parameter spelling `R` | decides an unannotated method's registry | checked against a method naming another |
+| parameter spelling `R` | decides an unannotated method's registry | with a method naming another |
 |---|---|---|
-| `virtual_<Animal&, R>` (ordinary carrier) | yes | yes - `core.hpp`, "the parameter belongs to another registry" |
-| `virtual_<const std::any&, R>` (interop) | yes | yes - the same check, since #123 |
-| `virtual_any<A, R>&` | no, abstains | yes - `virtual_any.hpp`, "registry mismatch" |
+| `virtual_<Animal&, R>` (ordinary carrier) | yes | dispatches in `R` (mixed registries) |
+| `virtual_<const std::any&, R>` (interop) | yes | dispatches in `R` - `test_mixed_registries_std_any.cpp` |
+| `virtual_any<A, R>&` | no, abstains | error - `virtual_any.hpp`, "registry mismatch" |
 
 - `interop/std_any.hpp`, `interop/boost_any.hpp`, `interop/boost_type_erasure.hpp` and
   `interop/virtual_any.hpp` declare no affinity for any class, so a class reached through them
@@ -685,15 +687,17 @@ interop shapes differ from one another. What each does, with the method on anoth
   different thing from declaring an affinity, and the reason #116 gave the
   `validate_method_parameter` specializations the registry parameter `virtual_` gained in #113.
   **Those three headers no longer specialize `validate_method_parameter` at all** (#123). They
-  used to accept every parameter of their shape unconditionally, which also waved the registry
-  check through - the middle row above, a bug rather than a decision. They were there only
-  because the generic rule did not recognize a `virtual_traits::vptr` as a way to reach a
-  v-table; `detail::has_vptr_source` now names all three routes (the ADL hook, the parameter's
-  `virtual_traits`, and `is_polymorphic`), so the generic rule covers the interop shapes and
-  applies its registry check and affinity recheck to them. `interop/boost_type_erasure.hpp`
-  keeps one specialization, and it is a *rejection*: an owning `any<C, _self>` passed by value.
-  `virtual_any`'s are a different shape (`virtual_any<Any, Registry>&`) and do compare. None of
-  this is covered in `doc/`.
+  used to accept every parameter of their shape unconditionally, without looking at the registry.
+  They were there only because the generic rule did not recognize a `virtual_traits::vptr` as a
+  way to reach a v-table; `detail::has_vptr_source` now names all three routes (the ADL hook, the
+  parameter's `virtual_traits`, and `is_polymorphic`), asked of the registry the parameter
+  dispatches in, so the generic rule covers the interop shapes and applies its affinity recheck to
+  them. `parameter_traits` routes the parameter through `virtual_traits<const std::any&, R>`, so
+  the held types register in `R` and dispatch there; the other interop headers are not tested that
+  way. `interop/boost_type_erasure.hpp` keeps one specialization, and it is a *rejection*: an
+  owning `any<C, _self>` passed by value. `virtual_any`'s are a different shape
+  (`virtual_any<Any, Registry>&`) and still require the method's registry. None of this is covered
+  in `doc/`.
 - The C++26 `register_classes` still defaults to the macro - its groups may name a namespace,
   whose classes are only known during the scan that the choice of registry feeds.
 
@@ -708,6 +712,97 @@ for the token `BOOST_OPENMETHOD_DEFAULT_REGISTRY` **or** for an include of a hea
 carries the override on the file's behalf (`test_capture_errors.hpp` and
 `test_checked_registry.hpp`). Add another such header and the scan has to learn about it: miss
 one and the file still compiles, binds to `default_registry`, and fails at run time.
+
+### Mixed registries
+
+A virtual parameter dispatches in `detail::dispatch_registry<Parameter, R>` - what it carries, or
+the method's registry `R` when it carries nothing - and everything per-parameter goes through that
+registry: `parameter_traits`, `method::vptr` (the declared parameter is the template argument, not
+`remove_virtual_<>` of it), the type ids (obtained from that registry's rtti, see below),
+`init_bad_call` (one rtti per virtual argument). "Another registry" means another *state*:
+`detail::same_registry` compares `registry_type`, so `struct zoo : default_registry {}` is the
+default registry under a second name, and a parameter carrying it is native.
+
+**Type ids never cross registries.** Two registries may give the same id to different classes, or
+use rtti policies whose ids are not comparable at all (std_rtti's `type_index` on a `static_rtti`
+id is UB). So a class of another registry is known by the pair (registry, type id), and every
+operation on such an id - obtain, compare, hash, name, report - is a function pointer that the
+method template builds from that registry's rtti and stores in the parameter's record.
+
+- The method owns one `detail::foreign_parameter_info` per foreign parameter
+  (`method::foreign_parameters`, a `std::array`), pushed onto
+  `registry_state_type::foreign_parameters` of the parameter's registry S by the method's
+  constructor. `method_info::foreign_begin/end` point at them. A foreign position has **no type
+  id** in `vp_type_ids`, in the method or in an overrider: `vp_type()` on the record and
+  `overrider_info::foreign_type(param)` produce it on demand, inside an `initialize()`.
+- **S does one thing per parameter: it allocates the slot.** `augment_foreign_parameters` maps the
+  parameter's class through its own `class_map` (`missing_class` is raised there, by S), gives the
+  parameter a slot like any other (`generic_compiler::parameter::slot` points at it), leaves the
+  entries empty (`vtbl_entry::method_index == no_method`, written as 0), and publishes the slot
+  and its generation at commit. It never looks at the overriders, so adding an overrider only
+  requires initializing the method's registry again.
+- **R reads S's classes itself.** `generic_compiler::foreign_classes(param)` walks S's `class_info`
+  list once per foreign registry, keyed by `foreign_class_map` (an `unordered_map` on `type_id`
+  whose hash and equality are the record's `hash_type` and `same_type`), and links the result with
+  `link_classes()` - the rtti-free middle of `augment_classes` (closures, direct bases,
+  numbering), which is why it lives in the non-template `generic_compiler`. The classes are real
+  `class_` objects with `foreign_name` set (`is_foreign()`), so `build_dispatch_tables`,
+  `is_more_specific` and the inline-overrider dedup (which compares `class_*` vectors, not ids)
+  run unchanged. A `class_info` whose `static_vptr` is null was registered after S was
+  initialized, and is skipped. `missing_class` and `missing_base` for a foreign class go through
+  the record's function pointers, to S's error handler.
+- The entry of a foreign class is `*ci[0]->static_vptr + slot`. The writes are collected in
+  `foreign_writes` and done in `commit_global_data`, like everything else.
+- `registry_state_type::generation` counts S's commits (and `finalize`s). A record remembers the
+  generation its slot was published at (`generation`) and the one R built from
+  (`installed_generation`). R's `initialize` refuses a record that is unpublished or stale; under
+  `runtime_checks`, `method::check_foreign_parameters` refuses a call once S has been initialized
+  again. Both raise `parameter_registry_not_initialized`. Consequence: S before R, R again after
+  S, and a cycle (an R method with an S parameter, an S method with an R parameter) cannot be
+  initialized.
+- Each module's copy of a method registers its own record. S groups them into one
+  `foreign_parameter` with several `copies`, sharing a slot, by the key (`method_state`, method
+  type id, `param`). The method's state address is one symbol per registry; the type ids are
+  compared by `same_method`, which the method template builds from *its* registry's
+  `rtti::type_index` - S cannot compare them itself, and a raw comparison would fail in exactly
+  the multi-module case (one `type_info` per module). The key calls `method_type()` rather than
+  reading `method_type_id`, which a deferring R has not resolved yet when S initializes.
+  `copies_share_the_slot` in `test_mixed_registries.cpp` fakes a second copy - **a hand-built
+  record must set every function pointer**, the two naming ones included.
+- **Deferred rtti needs no special case.** `method::resolve_type_ids()` sets the method's own ids
+  and the native positions only (`NativeParameters`); foreign ids are only ever asked for inside
+  an `initialize()`, which is when the `deferred_static_rtti` contract allows it. No registry
+  calls another's rtti during static construction. `test_mixed_registries_deferred.cpp` assigns
+  its ids at the start of the test, so an early read yields 0 and fails.
+- The C++26 scan (`method_traits_aux`) registers only the classes of the parameters that dispatch
+  in the method's registry (`detail::dispatches_in`).
+- `rebind_parameter_registry` still rebinds every `virtual_ptr` to the method's registry, so an
+  overrider that spells a third registry on a foreign parameter gets "cannot find method" rather
+  than "registry mismatch".
+
+**The trace names everything, across both registries.** A registry cannot print another's type
+ids on its own, so the record carries `type_name` (a class of S) and `method_name` (the method),
+both writing to a `detail::erased_ostream` - a function pointer plus context that
+`write_erased()` points back at the trace stream. **`write_erased` must return when `tr.on` is
+false**: the functions may be null in a hand-built record, and MSVC crashed on exactly that. S
+names the method wherever it mentions the parameter (the list of foreign parameters, slot
+allocation, the entry it leaves empty). R prints the foreign classes by name wherever a `class_`
+is printed, says under the method which slot and generation each foreign parameter got, and ends
+with `Entries in the v-tables of other registries, written at commit`. **A registry with no
+`output` policy cannot be traced at all** (`Registry::output::stream()` is `void`) - that is
+existing behaviour, but it bites here, because a custom-rtti registry written for an example
+often has no `output`.
+
+Tests: `test_mixed_registries.cpp` (two number-based rtti policies that collide on purpose, plus
+std_rtti; foreign first, second and only parameter; `next`; errors; re-initialization; copies
+sharing a slot), `test_mixed_registries_affinity.cpp` (the affinity and spelling shapes that used
+to be "registry mismatch" compile-fail tests), `test_mixed_registries_deferred.cpp` (deferred and
+eager registries, both ways round), `test_mixed_registries_std_any.cpp` (an interop parameter) and
+`test_mixed_registries_multiple_inheritance.cpp` (cones that are not ranges).
+
+Two registries with the same policies are the same registry, and `default_registry` gains
+`runtime_checks` in a Debug build: registries that a test means to keep apart must differ in some
+other policy, e.g. `vptr_map`.
 
 ### Flattened headers for Compiler Explorer
 
@@ -796,7 +891,9 @@ Registries are completely independent. Use separate registries to:
 - Apply different policies to different method families
 - Enable coexistence of incompatible configurations
 
-Registry type must be specified consistently across related methods and classes.
+Registry type must be specified consistently across related methods and classes. A method's
+virtual parameters may dispatch in other registries, with other rtti policies - see *Mixed
+registries*.
 
 ## File Organization
 

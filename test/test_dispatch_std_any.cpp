@@ -54,8 +54,8 @@ static_assert(detail::has_vptr_source<std::any&, default_registry>);
 static_assert(detail::has_vptr_source<std::any&&, default_registry>);
 
 // An interop parameter is an ordinary carrier: it decides the registry of a
-// method that names none, and compile_fail_std_any_registry_mismatch.cpp
-// covers the other half, a method that names a different one.
+// method that names none, and test_mixed_registries_std_any.cpp covers the
+// other half, a method that names a different one.
 static_assert(std::is_same_v<
     detail::method_registry<void(virtual_<const std::any&>)>,
     default_registry>);
