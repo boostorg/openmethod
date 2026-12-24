@@ -1,3 +1,12 @@
+// Copyright (c) 2017-2026 Jean-Louis Leroy
+// Distributed under the Boost Software License, Version 1.0.
+// See accompanying file LICENSE_1_0.txt
+// or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+// `auto` without a trailing return type.
+// Expected diagnostic, as a regex (see check_fail.py).
+// expected-error: a function declared .auto. needs a trailing return type
+
 #include "token_macros.hpp"
 struct Animal { virtual ~Animal() = default; };
 struct Dog : Animal {};
