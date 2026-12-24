@@ -233,6 +233,16 @@ consteval auto parameter_type(token_sequence p) -> token_sequence {
 
 } // namespace detail::tokens
 
+namespace detail {
+
+template<class Method, class... A>
+concept callable_ignoring_registry = requires {
+    Method::fn(std::declval<typename rebind_parameter_registry<
+                   typename method_parts<Method>::registry, A>::type>()...);
+};
+
+} // namespace detail
+
 __macro declare_method(std::meta::token_sequence declaration) {
     using namespace detail::tokens;
 
@@ -278,11 +288,15 @@ __macro declare_method(std::meta::token_sequence declaration) {
         auto \(sig.generated("_guide"))(
             \(token_sequence(forwarder_parameters))) -> \(type);
 
-        template<typename... ForwarderParameters>
-        typename ::boost::openmethod::detail::enable_guide_ignoring_registry<
-            void, \(type), \(type), ForwarderParameters...>::type
-            \(sig.generated("_guide_any_registry"))(
-                ForwarderParameters&&... args);
+        // The same question with the registries taken out of it: every
+        // `virtual_ptr` argument is rewritten into the method's own registry
+        // before the call is tried. An overrider that matches this way, and
+        // not the guide above, differs from the method in nothing but a
+        // registry, which `explain_overrider_mismatch` then reports.
+        template<typename... A>
+            requires ::boost::openmethod::detail::callable_ignoring_registry<
+                \(type), A...>
+        auto \(sig.generated("_guide_any_registry"))(A&&...) -> \(type);
 
         inline auto \(id(sig.name))(\(token_sequence(forwarder_parameters)))
             -> \(sig.return_type) {
