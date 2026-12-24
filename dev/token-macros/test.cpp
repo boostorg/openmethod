@@ -101,6 +101,22 @@ BOOST_OPENMETHOD_CLASSES(Animal, Dog, other_registry);
 declare_method!(auto other(virtual_ptr<Animal, other_registry>) -> int; other_registry);
 override_method!{ auto other(virtual_ptr<Dog, other_registry>) -> int { return 7; } };
 
+// overloaded methods: same arity and other types, another hierarchy, two
+// virtual parameters
+struct Plant { virtual ~Plant() = default; };
+struct Rose : Plant {};
+BOOST_OPENMETHOD_CLASSES(Plant, Rose);
+
+declare_method!(auto nudge(virtual_ptr<Animal>, int) -> std::string);
+declare_method!(auto nudge(virtual_ptr<Animal>, const std::string&) -> std::string);
+declare_method!(auto nudge(virtual_ptr<Plant>) -> std::string);
+declare_method!(auto nudge(virtual_ptr<Animal>, virtual_ptr<Plant>) -> std::string);
+
+override_method!{ auto nudge(virtual_ptr<Dog>, int i) -> std::string { return "dog " + std::to_string(i); } };
+override_method!{ auto nudge(virtual_ptr<Dog>, const std::string& s) -> std::string { return "dog " + s; } };
+override_method!{ auto nudge(virtual_ptr<Rose>) -> std::string { return "rose"; } };
+override_method!{ auto nudge(virtual_ptr<Dog>, virtual_ptr<Rose>) -> std::string { return "dog and rose"; } };
+
 int main() {
     boost::openmethod::initialize();
     boost::openmethod::initialize<other_registry>();
@@ -119,6 +135,15 @@ int main() {
     CHECK(sides(square) == 4);
     CHECK(methods::legs(bulldog) == 4);
     CHECK(other(virtual_ptr<Animal, other_registry>(dog)) == 7);
+    {
+        Rose rose;
+        Animal& a = dog;
+        Plant& p = rose;
+        CHECK(nudge(a, 1) == "dog 1");
+        CHECK(nudge(a, std::string("x")) == "dog x");
+        CHECK(nudge(p) == "rose");
+        CHECK(nudge(a, p) == "dog and rose");
+    }
     std::printf("%d failures\n", failures);
 
     return failures;
