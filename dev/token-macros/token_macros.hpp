@@ -273,10 +273,10 @@ __macro declare_method(std::meta::token_sequence declaration) {
     return ^^{
         struct \(tag);
 
-        template<typename... ForwarderParameters>
-        typename ::boost::openmethod::detail::enable_forwarder<
-            void, \(type), \(type), ForwarderParameters...>::type
-            \(sig.generated("_guide"))(ForwarderParameters&&... args);
+        // Overload resolution on the overrider's parameter types finds the
+        // method: declared with the types `fn` takes, it answers with itself.
+        auto \(sig.generated("_guide"))(
+            \(token_sequence(forwarder_parameters))) -> \(type);
 
         template<typename... ForwarderParameters>
         typename ::boost::openmethod::detail::enable_guide_ignoring_registry<
