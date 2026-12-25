@@ -21,4 +21,5 @@
 ** xref:ref_macros.adoc[Macros]
 ** xref:reference:boost/openmethod.adoc[Namespace boost::openmethod]
 * xref:troubleshooting.adoc[Troubleshooting]
+* xref:glossary.adoc[Glossary]
 * xref:acknowledgements.adoc[Acknowledgements]

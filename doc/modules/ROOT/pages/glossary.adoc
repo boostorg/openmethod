@@ -1,0 +1,140 @@
+
+[#glossary]
+= Glossary
+
+Ambiguous call::
+A call for which several xref:#glossary_overrider[overriders] apply to the
+virtual arguments, none of them
+xref:#glossary_more_specific[more specific] than all the others. See
+xref:multiple_dispatch.adoc[Multiple Dispatch].
+
+[[glossary_class_registration]]Class registration::
+Telling the library about a class and its bases, with
+xref:reference:BOOST_OPENMETHOD_CLASSES.adoc[BOOST_OPENMETHOD_CLASSES] or
+cpp:use_classes[]. The library learns the inheritance relationships from the
+classes that are listed together.
+
+[[glossary_cone]]Cone::
+The cone of a class is the class itself and all the classes derived from it,
+directly or indirectly. The cone of every class that a method takes as a
+xref:#glossary_virtual_parameter[virtual parameter] must be registered in
+full.
+
+Dispatch table::
+For a xref:#glossary_multi_method[multi-method], the table that gives the
+overrider to call for each combination of classes of the virtual arguments.
+cpp:initialize[] builds it.
+
+`initialize`::
+The function that builds the xref:#glossary_v_table[v-tables] and the dispatch
+tables of a xref:#glossary_registry[registry] from what was registered in it.
+It must be called before the first call to a method, and again after classes,
+methods or overriders are added or removed, for example by loading a library.
+
+[[glossary_method]]Method::
+Short for _open-method_: a free-standing function that has one or more
+xref:#glossary_virtual_parameter[virtual parameters]. A call to it forwards
+to the xref:#glossary_overrider[overrider] selected from the dynamic types of
+the xref:#glossary_virtual_argument[virtual arguments]. Declared with
+xref:reference:BOOST_OPENMETHOD.adoc[BOOST_OPENMETHOD].
+
+[[glossary_module]]Module::
+The program itself, or one of the shared libraries it loads. Each module
+registers its own classes, methods and overriders, and cpp:initialize[] puts
+them together. See xref:shared_libraries.adoc[Shared Libraries].
+
+[[glossary_more_specific]]More specific::
+An overrider is more specific than another if, for at least one virtual
+parameter, its class is derived from the class of the other, and for no
+virtual parameter is it the other way around. The parameters for which the two
+classes are unrelated do not count.
+
+[[glossary_multi_method]]Multi-method::
+A method that has more than one virtual parameter.
+
+Multiple dispatch::
+Selecting the function to call from the dynamic types of several arguments. A
+virtual function looks at one object only. A method that has a single virtual
+parameter is sometimes called a _uni-method_.
+
+`next`::
+In an overrider, the function that calls the next most specific overrider:
+the one that would have been selected if the current one did not exist.
+
+Not implemented::
+A call for which no xref:#glossary_overrider[overrider] applies to the virtual
+arguments. It is reported as a cpp:no_overrider[] error. See
+xref:error_handling.adoc[Error Handling].
+
+[[glossary_overrider]]Overrider::
+An implementation of a xref:#glossary_method[method] for some classes of its
+virtual parameters. It _applies_ to a call if each virtual argument is an
+object of the class the overrider names for that parameter, or of a class
+derived from it. The overrider that applies and is
+xref:#glossary_more_specific[more specific] than all the others that apply is
+the one called. Declared with
+xref:reference:BOOST_OPENMETHOD_OVERRIDE.adoc[BOOST_OPENMETHOD_OVERRIDE].
+
+Policy::
+A component of a xref:#glossary_registry[registry] that controls one aspect
+of its operation: how the type of an object is found, where the v-table
+pointers are kept, what happens on an error, and so on. See
+xref:registries_and_policies.adoc[Registries and Policies].
+
+Registrar::
+A static object whose constructor records a class, a method or an overrider in
+a xref:#glossary_registry[registry]. The macros declare the registrars. They
+are constructed before `main`, or when a library is loaded, which is why
+cpp:initialize[] must be called after.
+
+[[glossary_registry]]Registry::
+A set of classes, methods and overriders, together with the policies that
+apply to them. Registries are independent of one another. Unless told
+otherwise, everything goes in cpp:default_registry[].
+
+Registry affinity::
+The xref:#glossary_registry[registry] that a class names as its own, by
+declaring a cpp:boost_openmethod_registry[] function. The classes derived from
+it inherit it. A method or a cpp:virtual_ptr[] that mentions the class uses
+that registry, unless it names another. See
+xref:registries_and_policies.adoc#registry_affinity[Registry affinity].
+
+Runtime checks::
+The checks that a registry performs if it contains the cpp:runtime_checks[]
+policy. They report a call that passes an object of an unregistered class, and
+a call made before cpp:initialize[]. Without the policy, such a call has
+undefined behavior. cpp:default_registry[] contains the policy only if
+xref:reference:BOOST_OPENMETHOD_ENABLE_RUNTIME_CHECKS.adoc[BOOST_OPENMETHOD_ENABLE_RUNTIME_CHECKS]
+is defined. See xref:error_handling.adoc[Error Handling].
+
+Type id::
+A value that identifies a class, obtained from the `rtti` policy of the
+registry. With standard RTTI, it is the address of a `std::type_info` object.
+A class may have several, for example one per
+xref:#glossary_module[module]. See xref:custom_rtti.adoc[Custom RTTI].
+
+[[glossary_virtual_argument]]Virtual argument::
+The argument passed for a virtual parameter in a call to a method. Its dynamic
+type - the class of the object, not the type of the expression - takes part
+in selecting the overrider.
+
+[[glossary_virtual_parameter]]Virtual parameter::
+A parameter of a method that takes part in selecting the overrider. It is
+written `virtual_ptr<Class>` or `virtual_<Type>` in the declaration of the
+method. The other parameters are passed along unchanged.
+
+Virtual pointer::
+A cpp:virtual_ptr[]: a pointer to an object, together with a pointer to the
+xref:#glossary_v_table[v-table] of its class. A method that is passed one
+does not have to look the v-table up.
+
+[[glossary_v_table]]V-table::
+A table that cpp:initialize[] builds for each registered class. It holds what
+a method needs to find the overrider for an object of that class. It is
+distinct from the table the compiler generates for virtual functions.
+
+V-table pointer::
+Also _vptr_: a pointer to the xref:#glossary_v_table[v-table] of the class of
+an object. A method needs one for each virtual argument. It takes it from the
+cpp:virtual_ptr[] if it is passed one, and finds it from the object otherwise.
+See xref:vptr_acquisition.adoc[How the vptr is acquired].
