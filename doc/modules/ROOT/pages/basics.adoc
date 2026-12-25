@@ -78,10 +78,24 @@ xref:reference:BOOST_OPENMETHOD_CLASSES.adoc[BOOST_OPENMETHOD_CLASSES] macro:
 include::{examplesdir}/ast.cpp[tag=class_registration]
 ----
 
-Classes can be registered multiple times, in any order, and incrementally. Every
-direct base of a class must appear together with it in at least one call to
-`BOOST_OPENMETHOD_CLASSES`. This enables the library to deduce the complete
-inheritance lattice.
+Classes can be registered multiple times, in any order, and incrementally.
+
+The _cone_ of a class is the class itself and all the classes derived from it,
+directly or indirectly. The cone of every class that a method takes as a
+virtual parameter must be registered in full. Each class of the cone must
+appear together with each of its direct bases in the cone, in at least one call
+to `BOOST_OPENMETHOD_CLASSES`. This enables the library to deduce the
+inheritance relationships inside the cone.
+
+A base that is in no such cone need not be registered. With
+`struct Dog : Animal, std::enable_shared_from_this<Dog>` and methods that take
+an `Animal`, registering `Animal` and `Dog` is enough.
+
+In a program that loads libraries dynamically, the methods of the libraries
+loaded later count too. If one of them takes a class as a virtual parameter,
+the classes of its cone that are already registered must have been listed with
+their direct bases in the cone from the start, not only once the library is
+loaded (see xref:shared_libraries.adoc[Shared Libraries]).
 
 [NOTE]
 ====

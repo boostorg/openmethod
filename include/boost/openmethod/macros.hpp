@@ -592,9 +592,20 @@ inline constexpr bool method_not_found = false;
 //!
 //! @par Examples
 //!
-//! A class and its direct bases must appear together in one call. Take `Cat`
-//! and `Dog`, both derived from `Animal`, and `Bulldog`, derived from `Dog`.
-//! A single call listing all of them describes the hierarchy:
+//! The cone of a class is the class itself and all the classes derived from
+//! it, directly or indirectly. The cone of every class that a method takes as
+//! a virtual parameter must be registered in full. Each class of the cone must
+//! appear together with each of its direct bases in the cone, in one call. A
+//! base that is in no such cone need not be registered.
+//!
+//! @note In a program that loads libraries dynamically, the methods of the
+//! libraries loaded later count too. If one of them takes a class as a virtual
+//! parameter, the classes of its cone that are already registered must have
+//! been listed with their direct bases in the cone from the start, not only
+//! once the library is loaded.
+//!
+//! Take `Cat` and `Dog`, both derived from `Animal`, and `Bulldog`, derived
+//! from `Dog`. A single call listing all of them describes the hierarchy:
 //!
 //! @code
 //! BOOST_OPENMETHOD_CLASSES(Animal, Cat, Dog, Bulldog);

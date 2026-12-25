@@ -805,8 +805,20 @@ using use_classes_tuple_type = boost::mp11::mp_apply<
 //!
 //! Classes potentially involved in a method definition, an overrider, or a
 //! method call must be registered via `use_classes`. A class may be registered
-//! multiple times. A class and its direct bases must be listed together in one
-//! or more instantiations of `use_classes`.
+//! multiple times.
+//!
+//! The cone of a class is the class itself and all the classes derived from
+//! it, directly or indirectly. The cone of every class that a method takes as
+//! a virtual parameter must be registered in full. Each class of the cone must
+//! be listed together with each of its direct bases in the cone, in one or
+//! more instantiations of `use_classes`. A base that is in no such cone need
+//! not be registered.
+//!
+//! @note In a program that loads libraries dynamically, the methods of the
+//! libraries loaded later count too. If one of them takes a class as a virtual
+//! parameter, the classes of its cone that are already registered must have
+//! been listed with their direct bases in the cone from the start, not only
+//! once the library is loaded.
 //!
 //! If a class is identified by different type ids in different translation
 //! units, it must be registered in as many translation units as necessary for
