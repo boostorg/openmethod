@@ -1883,6 +1883,11 @@ registry of the method fills. Initializing the parameter's registry again
 empties the slot. With runtime checks, calling the method then reports the same
 error; otherwise, the behavior is undefined.
 
+The registry of the method also reports this error if classes were registered
+in the parameter's registry, or unregistered from it, since that registry was
+initialized - typically by loading or unloading a library. Its v-tables no
+longer match its classes: initialize it again first.
+
 Initialize the registries of the parameters before the registry of the method,
 and that one again each time one of the others is. See
 xref:registries_and_policies.adoc#mixing_registries[Mixing registries].
