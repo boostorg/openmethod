@@ -16,6 +16,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <tuple>
 #include <type_traits>
@@ -285,15 +286,27 @@ struct generic_compiler {
         }
     };
 
+    // A virtual parameter that takes a slot in the v-tables of this registry.
     struct parameter {
+        // Where the slot goes.
+        std::size_t* slot;
+        // The method, or null if it is in another registry...
         struct method* method;
         std::size_t param;
+        // ...which this describes.
+        const detail::foreign_parameter_info* foreign;
     };
+
+    static constexpr auto no_method =
+        (std::numeric_limits<std::uint32_t>::max)();
 
     // There is one per slot of every v-table, so keep it small: 32 bits are
     // plenty for the number of methods, of virtual parameters, and of groups.
     struct vtbl_entry {
-        std::uint32_t method_index, vp_index, group_index;
+        // `no_method` for an entry that this registry does not write: a hole,
+        // or the slot of a parameter of another registry's method, which that
+        // registry writes.
+        std::uint32_t method_index = no_method, vp_index = 0, group_index = 0;
     };
 
     struct class_ {
@@ -349,9 +362,68 @@ struct generic_compiler {
                 });
         }
 
+        // Set for a class of another registry, in which a parameter of one
+        // of this registry's methods dispatches. Its class_infos, and its
+        // v-table, are that registry's, and so is the function that names it.
+        void (*foreign_name)(type_id, detail::erased_ostream&) = nullptr;
+
+        auto is_foreign() const -> bool {
+            return foreign_name != nullptr;
+        }
+
         auto is_abstract() const -> bool {
             return ci[0]->is_abstract;
         }
+    };
+
+    // A parameter of a method of another registry, dispatched through the
+    // v-tables of this one. Each module may register a copy of the method,
+    // and with it a record of the parameter; the copies share the slot.
+    struct foreign_parameter {
+        class_* vp;
+        std::vector<detail::foreign_parameter_info*> copies;
+        std::size_t slot = 0;
+    };
+
+    // A class of another registry is known by its type_id *in that registry*:
+    // the functions that hash and compare it are built from the registry's
+    // rtti policy.
+    struct foreign_hash {
+        std::size_t (*fn)(type_id);
+
+        auto operator()(type_id type) const -> std::size_t {
+            return fn(type);
+        }
+    };
+
+    struct foreign_equal {
+        bool (*fn)(type_id, type_id);
+
+        auto operator()(type_id a, type_id b) const -> bool {
+            return fn(a, b);
+        }
+    };
+
+    using foreign_class_map =
+        std::unordered_map<type_id, class_*, foreign_hash, foreign_equal>;
+
+    // The classes of another registry, in which parameters of this registry's
+    // methods dispatch, read from its class_infos.
+    struct foreign_registry {
+        detail::static_list<detail::class_info>* host;
+        std::unique_ptr<generic_compiler> lattice;
+        foreign_class_map classes;
+    };
+
+    // An entry in the v-table of another registry, filled for one of this
+    // registry's methods.
+    struct foreign_write {
+        detail::word* entry;
+        // The class, in the trace.
+        const class_* cls;
+        struct method* method;
+        std::size_t dim, group;
+        detail::word value;
     };
 
     struct slot_choice {
@@ -578,9 +650,123 @@ struct generic_compiler {
         return const_class_iterator(classes.end(), classes.end());
     }
 
+    // The record of a method's virtual parameter, if it dispatches in another
+    // registry.
+    static auto foreign_parameter_of(
+        const detail::method_info& info, std::size_t param)
+        -> const detail::foreign_parameter_info* {
+        for (auto iter = info.foreign_begin; iter != info.foreign_end; ++iter) {
+            if (iter->param == param) {
+                return iter;
+            }
+        }
+
+        return nullptr;
+    }
+
+    // The class records of the registry a foreign parameter dispatches in:
+    // those it read when it was last initialized, each stamped with its
+    // generation. A record registered since is not stamped, and one
+    // unregistered since is missing from the count. Either way, the lattice
+    // this registry would build is not the one the v-tables were built from.
+    static auto foreign_classes_changed(
+        const detail::foreign_parameter_info& param) -> bool {
+        std::size_t count = 0;
+
+        for (auto& ci : *param.host_classes) {
+            if (ci.generation != param.generation) {
+                return true;
+            }
+
+            ++count;
+        }
+
+        return count != param.class_record_count;
+    }
+
+    // The classes of the registry a foreign parameter dispatches in, read
+    // once. That registry has been initialized: it checked its records, and
+    // resolved their type ids. They have not changed since: see
+    // foreign_classes_changed().
+    auto foreign_classes(const detail::foreign_parameter_info& param)
+        -> foreign_class_map& {
+        for (auto& registry : foreign_registries) {
+            if (registry.host == param.host_classes) {
+                return registry.classes;
+            }
+        }
+
+        foreign_registries.push_back(
+            {param.host_classes, std::make_unique<generic_compiler>(),
+                foreign_class_map(
+                    0, foreign_hash{param.hash_type},
+                    foreign_equal{param.same_type})});
+        auto& map = foreign_registries.back().classes;
+        auto& lattice = *foreign_registries.back().lattice;
+
+        // As in augment_classes(): count the classes first, because `classes`
+        // must not reallocate.
+        for (auto& ci : *param.host_classes) {
+            map.try_emplace(ci.type, nullptr);
+        }
+
+        lattice.classes.reserve(map.size());
+
+        for (auto& ci : *param.host_classes) {
+            auto& cls = map[ci.type];
+
+            if (!cls) {
+                cls = &lattice.classes.emplace_back();
+                cls->foreign_name = param.type_name;
+            }
+
+            cls->ci.push_back(&ci);
+        }
+
+        for (auto& ci : *param.host_classes) {
+            auto cls = map[ci.type];
+
+            for (auto base = ci.first_base; base != ci.last_base; ++base) {
+                auto iter = map.find(*base);
+                BOOST_ASSERT(iter != map.end());
+
+                if (iter->second != cls) {
+                    cls->declared_bases.push_back(iter->second);
+                }
+            }
+        }
+
+        lattice.link_classes();
+
+        return map;
+    }
+
+    // The class of a foreign parameter, in a method or an overrider.
+    auto foreign_class(
+        const detail::foreign_parameter_info& param, type_id type) -> class_* {
+        auto& map = foreign_classes(param);
+        auto iter = map.find(type);
+
+        if (iter == map.end()) {
+            param.missing_class(type);
+        }
+
+        return iter->second;
+    }
+
+    void link_classes();
+    void calculate_ancestors(class_& cls);
+    void number_classes();
+    void number_class(class_& cls);
+
     // Referred to by address, like `classes`; augment_methods() reserves room
     // for every method_info.
     std::vector<method> methods;
+    // Referred to by address too; augment_foreign_parameters() reserves room
+    // for every foreign_parameter_info.
+    std::vector<foreign_parameter> foreign_parameters;
+    std::vector<foreign_write> foreign_writes;
+    std::vector<foreign_registry> foreign_registries;
     std::size_t class_mark = 0;
     bool compilation_done = false;
 };
@@ -687,11 +873,35 @@ struct type_name {
     type_id type;
 };
 
+// Write to the trace through a function of another registry.
+template<class Compiler, typename Fn>
+void write_erased(trace_stream<Compiler>& tr, Fn fn) {
+    if constexpr (Compiler::has_trace) {
+        if (!tr.on) {
+            return;
+        }
+
+        erased_ostream os{
+            [](void* context, std::string_view text) {
+                *static_cast<trace_stream<Compiler>*>(context) << text;
+            },
+            &tr
+        };
+        fn(os);
+    }
+}
+
 template<class Compiler>
 auto operator<<(trace_stream<Compiler>& tr, const generic_compiler::class_& cls)
     -> trace_stream<Compiler>& {
     if constexpr (Compiler::has_trace) {
-        tr << type_name(cls.ci[0]->type);
+        if (cls.is_foreign()) {
+            write_erased(tr, [&cls](erased_ostream& os) {
+                cls.foreign_name(cls.ci[0]->type, os);
+            });
+        } else {
+            tr << type_name(cls.ci[0]->type);
+        }
     }
 
     return tr;
@@ -700,7 +910,7 @@ auto operator<<(trace_stream<Compiler>& tr, const generic_compiler::class_& cls)
 template<class Compiler, template<typename...> class Container, typename... T>
 auto operator<<(
     trace_stream<Compiler>& tr,
-    Container<generic_compiler::class_*, T...>& classes)
+    [[maybe_unused]] Container<generic_compiler::class_*, T...>& classes)
     -> trace_stream<Compiler>& {
     if constexpr (Compiler::has_trace) {
         tr << "(";
@@ -836,6 +1046,10 @@ auto operator<<(trace_stream<Compiler>& tr, const range<T>& range) -> auto& {
     return write_range(tr, range, [](auto value) { return value; });
 }
 
+struct parameter_name {
+    const generic_compiler::parameter& param;
+};
+
 template<class Compiler>
 auto operator<<(trace_stream<Compiler>& tr, generic_compiler::cone_range cone)
     -> auto& {
@@ -849,6 +1063,24 @@ template<class Compiler>
 auto operator<<(trace_stream<Compiler>& tr, const type_name& manip) -> auto& {
     if constexpr (Compiler::has_trace) {
         Compiler::Registry::rtti::type_name(manip.type, tr);
+    }
+
+    return tr;
+}
+
+// The method of a parameter of another registry's method is named by that
+// registry: its type_id is meaningful only to its rtti policy.
+template<class Compiler>
+auto operator<<(trace_stream<Compiler>& tr, const parameter_name& manip)
+    -> auto& {
+    if constexpr (Compiler::has_trace) {
+        if (manip.param.method) {
+            tr << type_name(manip.param.method->infos[0]->method_type_id);
+        } else {
+            write_erased(tr, manip.param.foreign->method_name);
+        }
+
+        tr << " parameter " << manip.param.param;
     }
 
     return tr;
@@ -875,10 +1107,10 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
     void install_global_tables();
 
     void augment_classes();
-    void calculate_ancestors(class_& cls);
-    void number_classes();
-    void number_class(class_& cls);
     void augment_methods();
+    void augment_foreign_parameters();
+    void trace_unfilled_entry(
+        class_& cls, std::size_t slot, const detail::word* address);
     void assign_slots();
     void assign_tree_slots(class_& cls, std::size_t base_slot) const;
     void assign_slots(class_& cls) const;
@@ -889,7 +1121,7 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
         bool concrete) const;
     void write_global_data();
     void commit_global_data(
-        std::vector<detail::word>& new_dispatch_data) const noexcept;
+        std::vector<detail::word>& new_dispatch_data) noexcept;
     void print(const method_report& report) const;
     void print_slots();
     static auto select_overrider(
@@ -1007,10 +1239,7 @@ registry<Policies...>::compiler<Options...>::compiler(Options... opts) :
     }
 }
 
-template<class... Policies>
-template<class... Options>
-void registry<Policies...>::compiler<Options...>::calculate_ancestors(
-    class_& cls) {
+inline void detail::generic_compiler::calculate_ancestors(class_& cls) {
     if (cls.ancestors_done) {
         return;
     }
@@ -1044,6 +1273,63 @@ void registry<Policies...>::compiler<Options...>::calculate_ancestors(
 
     cls.declared_bases.clear();
     cls.declared_bases.shrink_to_fit();
+}
+
+// The part of augment_classes() that needs no rtti policy: from the bases the
+// records declare to the closures, the direct bases and the numbering.
+inline void detail::generic_compiler::link_classes() {
+    // `declared_bases` now holds whatever the records said - direct bases,
+    // ancestors, or a mixture, with duplicates. Turn that into the transitive
+    // closure. This is done here rather than while reading the records because
+    // a record's bases are only as informative as the records already seen: a
+    // class registered before its own bases would otherwise be left with a
+    // short list. That matters beyond `ancestors` itself, because the
+    // direct-base derivation below sorts on its size.
+
+    for (auto& rtc : classes) {
+        calculate_ancestors(rtc);
+    }
+
+    for (auto& rtc : classes) {
+        // Sort base classes by number of transitive bases. This ensures that a
+        // base class is never preceded by one if its own base classes.
+        std::sort(
+            rtc.ancestors.begin(), rtc.ancestors.end(), [](auto a, auto b) {
+                return a->ancestors.size() > b->ancestors.size();
+            });
+        auto mark = ++class_mark;
+
+        // Collect the direct base classes. The first base is certainly a
+        // direct one. Remove *its* bases from the candidates, by marking
+        // them. Continue with the next base that is not marked. It is the
+        // next direct base. And so on...
+
+        for (auto rtb : rtc.ancestors) {
+            if (rtb->mark == mark) {
+                continue;
+            }
+
+            rtc.direct_bases.push_back(rtb);
+
+            for (auto rtbb : rtb->ancestors) {
+                rtbb->mark = mark;
+            }
+        }
+    }
+
+    // From here on only the number of bases matters (assign_slots orders the
+    // classes by it). Release the lists before building the other closure, so
+    // that the two are never held at once.
+    for (auto& rtc : classes) {
+        rtc.ancestor_count = rtc.ancestors.size();
+        std::vector<class_*>().swap(rtc.ancestors);
+
+        for (auto rtb : rtc.direct_bases) {
+            rtb->direct_derived.push_back(&rtc);
+        }
+    }
+
+    number_classes();
 }
 
 template<class... Policies>
@@ -1143,58 +1429,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         }
     }
 
-    // `declared_bases` now holds whatever the records said - direct bases,
-    // ancestors, or a mixture, with duplicates. Turn that into the transitive
-    // closure. This is done here rather than while reading the records because
-    // a record's bases are only as informative as the records already seen: a
-    // class registered before its own bases would otherwise be left with a
-    // short list. That matters beyond `ancestors` itself, because the
-    // direct-base derivation below sorts on its size.
-
-    for (auto& rtc : classes) {
-        calculate_ancestors(rtc);
-    }
-
-    for (auto& rtc : classes) {
-        // Sort base classes by number of transitive bases. This ensures that a
-        // base class is never preceded by one if its own base classes.
-        std::sort(
-            rtc.ancestors.begin(), rtc.ancestors.end(), [](auto a, auto b) {
-                return a->ancestors.size() > b->ancestors.size();
-            });
-        auto mark = ++class_mark;
-
-        // Collect the direct base classes. The first base is certainly a
-        // direct one. Remove *its* bases from the candidates, by marking
-        // them. Continue with the next base that is not marked. It is the
-        // next direct base. And so on...
-
-        for (auto rtb : rtc.ancestors) {
-            if (rtb->mark == mark) {
-                continue;
-            }
-
-            rtc.direct_bases.push_back(rtb);
-
-            for (auto rtbb : rtb->ancestors) {
-                rtbb->mark = mark;
-            }
-        }
-    }
-
-    // From here on only the number of bases matters (assign_slots orders the
-    // classes by it). Release the lists before building the other closure, so
-    // that the two are never held at once.
-    for (auto& rtc : classes) {
-        rtc.ancestor_count = rtc.ancestors.size();
-        std::vector<class_*>().swap(rtc.ancestors);
-
-        for (auto rtb : rtc.direct_bases) {
-            rtb->direct_derived.push_back(&rtc);
-        }
-    }
-
-    number_classes();
+    link_classes();
 
     if constexpr (has_trace) {
         ++tr << "Inheritance lattice:\n";
@@ -1219,9 +1454,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
 // itself, and that range is its cone, unless multiple inheritance makes the
 // cone reach a class numbered under another of its bases. In a tree that never
 // happens: a cone is two pointers, and `is_base_of` two comparisons.
-template<class... Policies>
-template<class... Options>
-void registry<Policies...>::compiler<Options...>::number_classes() {
+inline void detail::generic_compiler::number_classes() {
     preorder.reserve(classes.size());
 
     for (auto& cls : classes) {
@@ -1287,9 +1520,7 @@ void registry<Policies...>::compiler<Options...>::number_classes() {
     }
 }
 
-template<class... Policies>
-template<class... Options>
-void registry<Policies...>::compiler<Options...>::number_class(class_& cls) {
+inline void detail::generic_compiler::number_class(class_& cls) {
     cls.pre = preorder.size();
     preorder.push_back(&cls);
 
@@ -1364,12 +1595,33 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
             (void)info; // unused when BOOST_ASSERT compiles out (NDEBUG)
             BOOST_ASSERT(info->arity() == first_info->arity());
         }
-        method.vp.reserve(first_info->arity());
-        method.slots.resize(first_info->arity());
+        auto arity = first_info->arity();
+        method.vp.reserve(arity);
+        method.slots.resize(arity);
 
-        ++tr << type_name(first_info->method_type_id) << " "
-             << range{first_info->vp_begin, first_info->vp_end} << "\n";
-        indent _(tr);
+        // A parameter that dispatches in another registry was prepared by that
+        // registry's initialize(), which must have run since every module's
+        // copy of the method registered it.
+        for (auto info : method.infos) {
+            for (auto& param : range{info->foreign_begin, info->foreign_end}) {
+                if (param.generation == 0 ||
+                    param.generation != *param.host_generation ||
+                    foreign_classes_changed(param)) {
+                    ++tr << "registry of parameter #" << param.param
+                         << " not initialized, or not since its classes "
+                            "changed\n";
+
+                    if constexpr (has_error_handler) {
+                        parameter_registry_not_initialized error;
+                        error.method = info->method_type_id;
+                        error.param = param.param;
+                        error_handler::error(error);
+                    }
+
+                    abort();
+                }
+            }
+        }
 
         // Build the virtual-parameter classes once, from the local
         // method_info. All copies describe the same method, so any one of them
@@ -1378,6 +1630,18 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
             std::size_t param_index = 0;
 
             for (auto ti : range{first_info->vp_begin, first_info->vp_end}) {
+                if (auto param =
+                        foreign_parameter_of(*first_info, param_index)) {
+                    // A class of the parameter's registry, which allocated
+                    // the slot.
+                    method.slots[param_index] = param->slot;
+                    method.vp.push_back(
+                        foreign_class(*param, param->vp_type()));
+                    ++param_index;
+
+                    continue;
+                }
+
                 auto class_ = class_map[rtti::type_index(ti)];
                 if (!class_) {
                     ++tr << "unknown class " << ti << "(" << type_name(ti)
@@ -1395,6 +1659,18 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                 method.vp.push_back(class_);
                 ++param_index;
             }
+        }
+
+        ++tr << type_name(first_info->method_type_id) << " " << method.vp
+             << "\n";
+        indent _(tr);
+
+        for (
+            auto& param :
+            range{first_info->foreign_begin, first_info->foreign_end}) {
+            ++tr << "parameter " << param.param
+                 << " dispatches in another registry: slot " << param.slot
+                 << ", allocated at generation " << param.generation << "\n";
         }
 
         if (rtti::type_index(first_info->return_type_id) !=
@@ -1433,7 +1709,16 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
         // method<...>::override<Fn1> and method<...>::override<Fn2>, both
         // non-inline by default) are always genuinely distinct and must
         // remain ambiguous.
-        std::vector<detail::overrider_info*> all_specs;
+        //
+        // Overriders are compared by the classes of their virtual parameters,
+        // not by type_id: the type_id of a parameter that dispatches in
+        // another registry means nothing to this one.
+        struct candidate {
+            detail::overrider_info* info;
+            std::vector<class_*> vp;
+        };
+
+        std::vector<candidate> all_specs;
         std::size_t module_index = 0;
 
         for (auto info : method.infos) {
@@ -1441,34 +1726,48 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
             ++tr << "module " << module_index++ << "\n";
 
             for (auto& spec : info->overriders) {
-                auto same = [&](const detail::overrider_info* kept) {
-                    if (!kept->inline_ || !spec.inline_) {
-                        return false;
+                std::vector<class_*> vp;
+                vp.reserve(arity);
+                std::size_t param_index = 0;
+
+                for (auto type : range{spec.vp_begin, spec.vp_end}) {
+                    if (auto param = foreign_parameter_of(*info, param_index)) {
+                        vp.push_back(foreign_class(
+                            *param, spec.foreign_type(param_index)));
+                        ++param_index;
+
+                        continue;
                     }
 
-                    if (rtti::type_index(kept->type) !=
-                        rtti::type_index(spec.type)) {
-                        return false;
-                    }
+                    auto class_ = class_map[rtti::type_index(type)];
 
-                    // Same function type id: confirm the virtual-parameter
-                    // signatures match too, so two genuinely different
-                    // overriders that happen to share a function type id are
-                    // never merged.
-                    auto a = kept->vp_begin, ae = kept->vp_end,
-                         b = spec.vp_begin;
+                    if (!class_) {
+                        indent _(tr);
+                        ++tr << "unknown class error for *virtual* parameter #"
+                             << (param_index + 1) << "\n";
+                        missing_class error;
+                        error.type = type;
 
-                    for (; a != ae; ++a, ++b) {
-                        if (rtti::type_index(*a) != rtti::type_index(*b)) {
-                            return false;
+                        if constexpr (has_error_handler) {
+                            error_handler::error(error);
                         }
+
+                        abort();
                     }
 
-                    return true;
+                    vp.push_back(class_);
+                    ++param_index;
+                }
+
+                auto same = [&](const candidate& kept) {
+                    return kept.info->inline_ && spec.inline_ &&
+                        rtti::type_index(kept.info->type) ==
+                        rtti::type_index(spec.type) &&
+                        kept.vp == vp;
                 };
 
                 if (std::none_of(all_specs.begin(), all_specs.end(), same)) {
-                    all_specs.push_back(&spec);
+                    all_specs.push_back({&spec, std::move(vp)});
                 }
             }
         }
@@ -1486,43 +1785,16 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
         method.overriders.resize(spec_size);
         auto spec_iter = method.overriders.begin();
 
-        for (auto overrider_info : all_specs) {
-            if constexpr (has_deferred_static_rtti) {
-                static_cast<deferred_overrider_info&>(*overrider_info)
-                    .resolve_type_ids();
-            }
-
+        for (auto& spec : all_specs) {
+            auto overrider_info = spec.info;
             spec_iter->method_index = method.index;
             spec_iter->spec_index = spec_iter - method.overriders.begin();
 
             ++tr << type_name(overrider_info->type) << " ("
                  << overrider_info->pf << ")\n";
             spec_iter->info = overrider_info;
-            spec_iter->vp.reserve(first_info->arity());
-            std::size_t param_index = 0;
-
-            for (
-                auto type :
-                range{overrider_info->vp_begin, overrider_info->vp_end}) {
-                indent _(tr);
-                auto class_ = class_map[rtti::type_index(type)];
-
-                if (!class_) {
-                    ++tr << "unknown class error for *virtual* parameter #"
-                         << (param_index + 1) << "\n";
-                    missing_class error;
-                    error.type = type;
-
-                    if constexpr (has_error_handler) {
-                        error_handler::error(error);
-                    }
-
-                    abort();
-                }
-
-                spec_iter->pf = spec_iter->info->pf;
-                spec_iter->vp.push_back(class_);
-            }
+            spec_iter->pf = overrider_info->pf;
+            spec_iter->vp = std::move(spec.vp);
 
             if (method.covariant_return_type) {
                 auto covariant_return_iter = class_map.find(
@@ -1557,6 +1829,14 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                 }
 
                 if (!vp->is_base_of(overrider.vp[param_index])) {
+                    if (vp->is_foreign()) {
+                        // Only the parameter's registry can name the classes.
+                        foreign_parameter_of(*method.infos[0], param_index)
+                            ->missing_base(
+                                vp->ci[0]->type,
+                                overrider.vp[param_index]->ci[0]->type);
+                    }
+
                     missing_base error;
                     error.base = vp->ci[0]->type;
                     error.derived = overrider.vp[param_index]->ci[0]->type;
@@ -1569,9 +1849,106 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                 }
             }
 
-            vp->used_by_vp.push_back({&method, param_index++});
+            // The registry of a foreign parameter allocated its slot.
+            if (!vp->is_foreign()) {
+                vp->used_by_vp.push_back(
+                    {&method.slots[param_index], &method, param_index,
+                        nullptr});
+            }
+
+            ++param_index;
         }
     }
+
+    augment_foreign_parameters();
+}
+
+// The parameters of other registries' methods that dispatch through this
+// registry's v-tables. Each gets a slot in the cone of its class, like a
+// parameter of this registry's own methods, but the entries are left empty:
+// the method's registry fills them.
+template<class... Policies>
+template<class... Options>
+void registry<Policies...>::compiler<Options...>::augment_foreign_parameters() {
+    using namespace detail;
+
+    if (registry::static_::st.foreign_parameters.empty()) {
+        return;
+    }
+
+    ++tr << "Parameters of methods of other registries:\n";
+    indent _(tr);
+
+    auto find_class = [this](type_id type) {
+        auto iter = class_map.find(rtti::type_index(type));
+
+        if (iter == class_map.end()) {
+            ++tr << "unknown class " << type_name(type) << "\n";
+            missing_class error;
+            error.type = type;
+
+            if constexpr (has_error_handler) {
+                error_handler::error(error);
+            }
+
+            abort();
+        }
+
+        return iter->second;
+    };
+
+    foreign_parameters.reserve(registry::static_::st.foreign_parameters.size());
+
+    for (auto& info : registry::static_::st.foreign_parameters) {
+        // The same parameter of another copy of the same method.
+        auto same = std::find_if(
+            foreign_parameters.begin(), foreign_parameters.end(),
+            [&info](const foreign_parameter& param) {
+                auto other = param.copies.front();
+
+                return other->method_state == info.method_state &&
+                    other->param == info.param &&
+                    info.same_method(other->method_type(), info.method_type());
+            });
+
+        auto& param = same != foreign_parameters.end()
+            ? *same
+            : foreign_parameters.emplace_back();
+        auto is_new = param.copies.empty();
+        param.copies.push_back(&info);
+
+        if (is_new) {
+            param.vp = find_class(info.vp_type());
+            param.vp->used_by_vp.push_back(
+                {&param.slot, nullptr, info.param, &info});
+        }
+
+        ++tr;
+        write_erased(tr, info.method_name);
+        tr << " parameter " << info.param << ": " << *param.vp
+           << (is_new ? "\n" : " (another copy)\n");
+    }
+}
+
+// An entry of this registry's v-tables that it leaves empty: a hole, or the
+// slot of a parameter of another registry's method, which that registry fills.
+template<class... Policies>
+template<class... Options>
+void registry<Policies...>::compiler<Options...>::trace_unfilled_entry(
+    class_& cls, std::size_t slot, const detail::word* address) {
+    for (auto& param : foreign_parameters) {
+        if (param.slot == slot &&
+            (param.vp == &cls || param.vp->is_base_of(&cls))) {
+            ++tr << address << " for ";
+            write_erased(tr, param.copies.front()->method_name);
+            tr << " parameter " << param.copies.front()->param
+               << ", filled by its registry\n";
+
+            return;
+        }
+    }
+
+    ++tr << "empty\n";
 }
 
 // Slot allocation. The scheme follows the remarks Steven Watanabe made on the
@@ -1677,10 +2054,9 @@ void registry<Policies...>::compiler<Options...>::assign_tree_slots(
     auto next_slot = base_slot;
 
     for (const auto& mp : cls.used_by_vp) {
-        ++tr << "in " << cls << " for "
-             << type_name(mp.method->infos[0]->method_type_id) << " parameter "
-             << mp.param << ": slot " << next_slot << "\n";
-        mp.method->slots[mp.param] = next_slot++;
+        ++tr << "in " << cls << " for " << parameter_name{mp} << ": slot "
+             << next_slot << "\n";
+        *mp.slot = next_slot++;
     }
 
     // `used_slots` stays empty: the v-table is sized here, and nothing in a
@@ -1716,11 +2092,10 @@ void registry<Policies...>::compiler<Options...>::assign_slots(
 
     for (const auto& mp : cls.used_by_vp) {
         auto choice = pick_slot(cls.cone(), unavailable);
-        ++tr << "in " << cls << " for "
-             << type_name(mp.method->infos[0]->method_type_id) << " parameter "
-             << mp.param << ": slot " << choice.slot << ", cost " << choice.cost
-             << ", unavailable " << unavailable << "\n";
-        mp.method->slots[mp.param] = choice.slot;
+        ++tr << "in " << cls << " for " << parameter_name{mp} << ": slot "
+             << choice.slot << ", cost " << choice.cost << ", unavailable "
+             << unavailable << "\n";
+        *mp.slot = choice.slot;
         set_bit(unavailable, choice.slot);
 
         // One bit, to the whole cone: `cls` is in it.
@@ -1824,7 +2199,18 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
 
                 for (auto cls : group.classes) {
                     indent _(tr);
-                    ++tr << type_name(cls->ci[0]->type) << "\n";
+                    ++tr << *cls << "\n";
+
+                    if (cls->is_foreign()) {
+                        // In the v-table of the class, in its registry.
+                        // Written at commit, see write_global_data().
+                        auto vptr = const_cast<word*>(*cls->ci[0]->static_vptr);
+                        foreign_writes.push_back(
+                            {vptr + m.slots[dim], cls, &m, dim, group_num, {}});
+
+                        continue;
+                    }
+
                     auto& entry = cls->vtbl[m.slots[dim] - cls->first_slot];
                     entry.method_index = static_cast<std::uint32_t>(m.index);
                     entry.vp_index = static_cast<std::uint32_t>(dim);
@@ -1906,7 +2292,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
                  << "\n";
             indent _(tr);
             for (auto cls : range{group.classes.begin(), group.classes.end()}) {
-                ++tr << type_name(cls->ci[0]->type) << "\n";
+                ++tr << *cls << "\n";
             }
         }
 
@@ -2123,6 +2509,19 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
         indent _(tr);
 
         for (auto& entry : cls.vtbl) {
+            if (entry.method_index == no_method) {
+                if constexpr (has_trace) {
+                    trace_unfilled_entry(
+                        cls, cls.first_slot + (&entry - cls.vtbl.data()),
+                        gv_iter);
+                }
+
+                BOOST_ASSERT(gv_iter + 1 <= gv_last);
+                *gv_iter++ = std::size_t(0);
+
+                continue;
+            }
+
             ++tr << "method #" << entry.method_index << " ";
             auto& method = methods[entry.method_index];
 
@@ -2155,6 +2554,39 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
 
     ++tr << rflush(4, dispatch_data_size) << " " << gv_iter << " end\n";
 
+    // The entries of this registry's methods in other registries' v-tables.
+    // They are written at commit, like everything else.
+    if (!foreign_writes.empty()) {
+        ++tr << "Entries in the v-tables of other registries, written at "
+                "commit:\n";
+    }
+
+    for (auto& write : foreign_writes) {
+        indent _(tr);
+        auto& m = *write.method;
+        ++tr << write.entry << " " << *write.cls << " method #" << m.index
+             << " ";
+
+        if (m.arity() == 1) {
+            auto spec = m.dispatch_table[write.group];
+            write.value = spec->pf;
+            tr << "spec #" << spec->spec_index << "\n";
+            indent _2(tr);
+            ++tr << type_name(m.infos[0]->method_type_id) << "\n";
+            ++tr << spec_name(m, spec) << "\n";
+        } else {
+            if (write.dim == 0) {
+                write.value = std::uintptr_t(m.gv_dispatch_table + write.group);
+            } else {
+                write.value = write.group;
+            }
+
+            tr << "vp #" << write.dim << " group #" << write.group << "\n";
+            indent _2(tr);
+            ++tr << type_name(m.infos[0]->method_type_id) << "\n";
+        }
+    }
+
     detail::registry_state_transaction<
         registry, compiler, std::tuple<Options...>>
         transaction;
@@ -2178,7 +2610,7 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::commit_global_data(
-    std::vector<detail::word>& new_dispatch_data) const noexcept {
+    std::vector<detail::word>& new_dispatch_data) noexcept {
     for (auto& m : methods) {
         auto first_info = m.infos[0];
 
@@ -2224,6 +2656,44 @@ void registry<Policies...>::compiler<Options...>::commit_global_data(
     }
 
     new_dispatch_data.swap(static_::st.dispatch_data);
+
+    // After the swap: the entries below are in the new dispatch data. A
+    // method of another registry dispatching through the old one learns that
+    // its entries are gone from the generation.
+    auto generation = ++static_::st.generation;
+
+    // The class records this registry read, for the registries whose methods
+    // dispatch in it: see foreign_classes_changed().
+    std::size_t class_record_count = 0;
+
+    if (!foreign_parameters.empty()) {
+        for (auto& ci : static_::st.classes) {
+            ci.generation = generation;
+            ++class_record_count;
+        }
+    }
+
+    for (auto& param : foreign_parameters) {
+        for (auto info : param.copies) {
+            info->slot = param.slot;
+            info->generation = generation;
+            info->class_record_count = class_record_count;
+        }
+    }
+
+    for (auto& write : foreign_writes) {
+        *write.entry = write.value;
+    }
+
+    for (auto& m : methods) {
+        for (auto info : m.infos) {
+            for (
+                auto& param :
+                detail::range{info->foreign_begin, info->foreign_end}) {
+                param.installed_generation = param.generation;
+            }
+        }
+    }
 }
 
 // The overrider to call for `candidates`: the one more specific than all the
@@ -2452,7 +2922,7 @@ void registry<Policies...>::compiler<Options...>::print_slots() {
 
             for (auto cls : lattice) {
                 for (const auto& mp : cls->used_by_vp) {
-                    slots.push_back({mp.method->slots[mp.param], cls, mp});
+                    slots.push_back({*mp.slot, cls, mp});
                 }
             }
 
@@ -2467,8 +2937,7 @@ void registry<Policies...>::compiler<Options...>::print_slots() {
 
                 for (const auto& e : slots) {
                     ++tr << e.slot << ": in " << *e.cls << " for "
-                         << type_name(e.mp.method->infos[0]->method_type_id)
-                         << " parameter " << e.mp.param << "\n";
+                         << parameter_name{e.mp} << "\n";
                 }
             }
 
@@ -2632,6 +3101,7 @@ auto registry<Policies...>::finalize(Options... opts) -> void {
     std::tuple<Options...> options(opts...);
     detail::finalize_policies<registry>::fn(options);
     static_::st.dispatch_data.clear();
+    ++static_::st.generation;
     static_::st.initialized = false;
 }
 

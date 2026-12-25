@@ -816,59 +816,27 @@ how a class, a parameter and a method come to belong to a registry.
 [#registry_mismatch]
 #### `registry mismatch`
 
-*Example* - link:https://godbolt.org/clientstate/eNqNUtuK2zAQ%2FZXBhcVh3Uu6D6VuNg%2Blgb40CWTfmiVo5UksKo%2BELsmG4H57R46zyUIWaoPlOefM0YxGh0waCkghK%2BH3IQt7i%2FzHoI4NZQW8RTfWUIKLi2Aqmp6tcFKpYNwrehFESPwhUxUvQ%2Ba0oE2XcXubpN5EJzuLd4qkjhXCSBkfHIpmvKQlneEnw%2FhHY5EaDLWpPtTWdpLoFW2AuBRvhUTohGV5Vn5LKvaMMsCUK4XDkoCfrXIhCg1%2FE5gP4B4qXIuoAye0l0lzHT2Ufe4rptmvHG4UR3sW9OkvUFnuVKhH1mglFfqydJGCanAla5R%2F%2FPhk9n02WzysZvPJ9Nfk4efsR36sz3Ifa%2FVcQN5XurLBjVIV4wJ8qLjH40ndDArYGlUVl%2FUMOusEgxRa56mJG7D8HZwOoN8gT2DvKE0MKbNdUta2BfzvDcBnlPHt%2Bb%2FM%2BcodSHKl0XVQ4j7fDT8lQqsnf7yF1O%2FSjTZR26N8%2BPUuax85NjYoQ0mdvec%2B7tl6%2BOVsLhI7F4R6UZsdsWwttMeLzWcxnCiebGKE2%2FirKeyvrpvtnLCnsG0f%2Bf0H6KcqIQ%3D%3D[Compiler Explorer^]
+*Example* - link:https://godbolt.org/clientstate/eNqNUk1r20AQ%2FSvDFoqN1aZuDqGq4kOJoD3UMnHIpQpiI62tJavdZT%2FsGKP%2B9s7KUuwUp1Q6SPPemzcfzJ6USjomHYnh1564nWb4h6DwjSQRvEU3WskARyfBnDY9W7G04k6ZV%2FTSURf4PeEVfqbICSrXXcZkEqRWeVN2Fu%2B4LIWvGCRcWWcYbWa5zOURflSIXyjNZMNcraqPtdadxFsu1yCxFatpyaATxvFR%2BTWo0NOXDubYKexzCfhsuHGeCvgdwNEYrqFiK%2BqFw4T2NGkhvIW4z33FNLvCsDXHaIeCPv0FiuMtd3WileAlZzaOjZeON6woa1Y%2B2dlg9i3LlndFtkjnP9O779nN6NCfxjlW%2FDmCUd9poZ1JQhfRaeFZBNZVOPBhbe%2FHEWwUr8ZnrYvsPr29%2FXGT%2FrNGGPhvW1B2cB4WqCwkCeRkkpOwslySto3gf4%2BGPbPSv30yL6dx5myCnAtmOihwny%2BnnwIh%2BKM9HK7sq3TXEKjNQT79cknaB4yVdlzJoCYfcNBrtJ5eHc1pYBdUMrGs1VaibEWFZSfFM%2B8GCo8hMNSs7dkU9OfnzbaG6iFs2wd8%2FwDA6Dhw[Compiler Explorer^]
 
 [source,c++]
 ----
 include::example$troubleshooting/compile_fail_registry_mismatch.cpp[tag=content]
 ----
 
-A `virtual_ptr`, an overrider or a `virtual_any` belongs to a registry other
-than the method's. Here, `virtual_ptr<Node>` belongs to the default registry,
-and the method to `my_registry`.
+A `virtual_ptr` in an overrider belongs to a registry other than that of the
+method's parameter. Here, `virtual_ptr<Plus>` belongs to the default registry,
+and the method's parameter to `my_registry`. A `virtual_any` that belongs to a
+registry other than the method's gives the same error.
 
-Put the parameter in the registry of the method: name the registry in the
-`virtual_ptr`, as below, or declare an affinity for `my_registry` in `Node`,
-which makes `virtual_ptr<Node>` belong to it.
+Name the same registry in the method and in the overrider, as below, or declare
+an affinity for `my_registry` in `Node`, which makes `virtual_ptr<Node>` and
+`virtual_ptr<Plus>` belong to it.
 
 *Fix*
 
 [source,c++]
 ----
 include::example$troubleshooting/fix_registry_mismatch.cpp[tag=content]
-----
-
-'''
-
-#### `registry mismatch: the parameter belongs to another registry`
-
-*Example* - link:https://godbolt.org/clientstate/eNqNUttq20AQ%2FZVFhSATpYmbh1LF9kOIoS%2B1DM5bHcRmNbaWrnaXvfiCUb%2B9s5JsOYkDlUDSnHPmzIx2DhFT0oF0UUp%2BHyK314BfCApfySghn9GVVjLAyVkwo1XHFjAtuFPmDb1w1AX%2BEPECX0PkBJXrJuP6Okit8oY1Fl%2B4ZMIXQEZcWWeAVpOlXMoeflWI3yoNsgJXquJrqXUj8ZbLNZHYitWUAWmEadorH4IKPT1zZIadksNSErw23DhPBfkbwHhAxqSAFfXCYUJ9njQX3pK0y33DVPvcwJpjtEdBl36C0nTLXTnSSnDGwaap8dLxCnJWAvtjJ%2B%2FMpjttPvQWwHe9Bb4duhk17yftmxmft3aa5zHLFs95Np%2FOfk2ff2ZPcWum0WXFdwmJu7L5KJS9miTEugJ%2FZXsgV4OEbBQvkg%2BDDhr3wBFGhYibbAL4HBwH6mrEAexsmfIuZNZLGdV1Qv5322AHzH%2B%2Ba6edurBvQc4FmAYK3Lf74V0gBH%2B17cbLrkrzbwO1aeXDH%2FdR%2FYKx0o4rGdTRDc4xRuvh996cBnZOJYhFqbYSZSsqLJwVz7w7UnjwgaFmbS%2BmoD%2B%2FbLY1VB%2FDun7B%2Bx8jNlEi[Compiler Explorer^]
-
-[source,c++]
-----
-include::example$troubleshooting/compile_fail_registry_mismatch_parameter.cpp[tag=content]
-----
-
-The class of a virtual parameter declares an affinity for a registry, or the
-parameter names one, and the method names another.
-
-Name the registry that the class declares on the method.
-
-*Fix*
-
-[source,c++]
-----
-include::example$troubleshooting/fix_registry_mismatch_parameter.cpp[tag=content]
-----
-
-Or name none: a method that names no registry takes the one its parameters
-carry.
-
-*Alternative fix*
-
-[source,c++]
-----
-include::example$troubleshooting/fix_registry_mismatch_parameter_2.cpp[tag=content]
 ----
 
 '''
@@ -918,9 +886,7 @@ include::example$troubleshooting/compile_fail_registry_conflicting_carriers.cpp[
 The method names no registry, and its virtual parameters belong to different
 ones: `Node` to the default registry, `Expr` to `my_registry`.
 
-Make the parameters agree: `virtual_ptr<Node, my_registry>`. Naming the
-registry on the method is not enough here: a `virtual_ptr` always carries a
-registry, so `virtual_ptr<Node>` would then give <<registry_mismatch>>.
+Make the parameters agree: `virtual_ptr<Node, my_registry>`.
 
 *Fix*
 
@@ -937,6 +903,17 @@ declares none.
 [source,c++]
 ----
 include::example$troubleshooting/fix_registry_conflicting_carriers_2.cpp[tag=content]
+----
+
+When the classes are meant to stay in different registries, name a registry on
+the method. Each parameter then dispatches in its own: see
+xref:registries_and_policies.adoc#mixing_registries[Mixing registries].
+
+*Alternative fix*
+
+[source,c++]
+----
+include::example$troubleshooting/fix_registry_conflicting_carriers_3.cpp[tag=content]
 ----
 
 '''
@@ -1881,6 +1858,47 @@ loading one. See xref:shared_libraries.adoc[Shared Libraries].
 include::example$snippets/fix_not_initialized.cpp[tag=classes]
 
 include::example$snippets/fix_not_initialized.cpp[tag=use,indent=0]
+----
+
+'''
+
+#### `registry of virtual parameter #_N_ of _M_ not initialized, or initialized again since`
+
+Error type: cpp:parameter_registry_not_initialized[].
+
+A virtual parameter of the method dispatches in a registry other than the
+method's, and that registry was not initialized first:
+
+*Example* - link:https://godbolt.org/clientstate/eNqNU1Fv2jAQ%2Fiun9CWoKZT1YVoKSN2ItElbUzVVX0YVmcQEa4lt2Q6sQ9lv3zkhCduCNniAu%2B%2B77z6ffQcnEdxQbhwfvh4c8yop%2FsNkXhbc8eAcXEjBbdo7Ce5JcURTGqTMCPUbHBliLH5wWIo%2FU8RywrO64vLSUrUoVVJLXDCe5GVKYbYWQpuJkJQX1GxFOt5KuVjx84SJFDlLGNWTnTQqLoj8dwnjzDCSsx%2F0yF3xUjOeAccjaUkSCnWN7%2FdFt5aljSoTA4SzguSxohnDzCv4kNINKXPTpXx%2Fz8x21nrz%2FdbcbLGAQ3UqdleLwWHFAT87pkyJ4c8m7Y5g3orfNozGae0v7u31ZuZ%2F2sM62%2FDYbiky9Ns2bZy8D8PoKQ4fgvsvwdPHcBl%2F%2BHwXRUHkNjTPFo0Gma4U36gH7tF2jKecNUWLkQc7wVLvr9kMK8Xhc%2FD4%2BGkZDEli%2F1Zv1E5qMoHxeIxns2qMGygI4%2B4pTNZCGQ32JoAqJRTg7WqSUb%2BjdFMTm270kih8BoYquLjGfMdtBj1r7GHrBXBhoH9LeFRscRIDydAS4H0ltFHpQddOAa07VeXB%2F24a%2FU6T8vyedfs0sGuWznKq6pTF3txMry2Qs7Vutp0fu9RPy0K7hj59d%2BNULxgLaZjglu1caZPOUXr6thcnFn0gnObRVuw50jYk1%2FSkeViaFsLHaBGiMj1YgvpsWGyviGzDqnrB7y%2B3tqWb[Compiler Explorer^]
+
+[source,c++]
+----
+include::example$snippets/errors_parameter_registry.cpp[tag=classes]
+
+include::example$snippets/errors_parameter_registry.cpp[tag=use,indent=0]
+----
+
+The registry of the parameter sets aside a slot in its v-tables, which the
+registry of the method fills. Initializing the parameter's registry again
+empties the slot. With runtime checks, calling the method then reports the same
+error; otherwise, the behavior is undefined.
+
+The registry of the method also reports this error if classes were registered
+in the parameter's registry, or unregistered from it, since that registry was
+initialized - typically by loading or unloading a library. Its v-tables no
+longer match its classes: initialize it again first.
+
+Initialize the registries of the parameters before the registry of the method,
+and that one again each time one of the others is. See
+xref:registries_and_policies.adoc#mixing_registries[Mixing registries].
+
+*Fix*
+
+[source,c++]
+----
+include::example$snippets/fix_parameter_registry.cpp[tag=classes]
+
+include::example$snippets/fix_parameter_registry.cpp[tag=use,indent=0]
 ----
 
 '''

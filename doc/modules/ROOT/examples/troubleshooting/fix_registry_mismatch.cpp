@@ -10,10 +10,10 @@
 
 // tag::content[]
 BOOST_OPENMETHOD(
-    postfix, (virtual_ptr<Node, my_registry>, std::ostream&), void,
-    my_registry);
-// end::content[]
+    postfix, (virtual_ptr<Node, my_registry>, std::ostream&), void);
 
-void call(Plus& plus) {
-    postfix(plus, std::cout);
+BOOST_OPENMETHOD_OVERRIDE(
+    postfix, (virtual_ptr<Plus, my_registry>, std::ostream& os), void) {
+    os << "+";
 }
+// end::content[]
