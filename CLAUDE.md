@@ -760,6 +760,15 @@ method template builds from that registry's rtti and stores in the parameter's r
   again. Both raise `parameter_registry_not_initialized`. Consequence: S before R, R again after
   S, and a cycle (an R method with an S parameter, an S method with an R parameter) cannot be
   initialized.
+- **R reads S's class list only if it is the one S's v-tables were built from.** At commit, S
+  stamps every `class_info` it read with its generation (`class_info::generation`) and publishes
+  their number (`foreign_parameter_info::class_record_count`) - only when it has foreign parameters.
+  `generic_compiler::foreign_classes_changed` makes R raise `parameter_registry_not_initialized`
+  if it finds a record without the stamp (registered since) or fewer than the count (unregistered
+  since). Without it, R rebuilt S's lattice from records S never saw and wrote entries S had not
+  reserved, or hit the `BOOST_ASSERT` in `foreign_classes`; the Quint model in
+  `boost-openmethod-validations/mixed-registries` found both.
+  `parameter_registry_classes_changed` in `test_mixed_registries.cpp` covers the two cases.
 - Each module's copy of a method registers its own record. S groups them into one
   `foreign_parameter` with several `copies`, sharing a slot, by the key (`method_state`, method
   type id, `param`). The method's state address is one symbol per registry; the type ids are

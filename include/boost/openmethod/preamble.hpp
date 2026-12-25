@@ -190,7 +190,8 @@ struct not_initialized : openmethod_error {
 //! again since. The parameter's registry allocates the parameter's slot in its
 //! v-tables, and the method's registry fills it, so the parameter's registry
 //! must be initialized first, and the method's again whenever the parameter's
-//! is.
+//! is. The parameter's registry must also be initialized again, before the
+//! method's, once classes have been registered in it or unregistered from it.
 //!
 //! The error is raised by the method's registry: by @ref initialize, and, if
 //! runtime checks are enabled, by a call to the method.
@@ -392,6 +393,10 @@ struct class_info : static_list<class_info>::static_link {
     vptr_type* static_vptr;
     type_id *first_base, *last_base;
     bool is_abstract{false};
+    // The generation of the registry when it last read this record, if a
+    // method of another registry dispatches in it then; see
+    // foreign_parameter_info.
+    std::size_t generation{0};
 
     auto type_id_begin() const {
         return &type;
@@ -508,9 +513,13 @@ struct foreign_parameter_info :
     void (*method_name)(erased_ostream&);
 
     // Published by the parameter's registry: the value of `*host_generation`
-    // at the time, 0 if never, and the slot.
+    // at the time, 0 if never, the slot, and the number of class records it
+    // read, each of which it stamped with that generation. If the method's
+    // registry finds a record without the stamp, or not as many, classes were
+    // registered or unregistered since.
     std::size_t generation;
     std::size_t slot;
+    std::size_t class_record_count;
 
     // Written by the method's registry: the `generation` its dispatch data was
     // built from.

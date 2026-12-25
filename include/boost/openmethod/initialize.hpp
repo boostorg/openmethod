@@ -664,9 +664,30 @@ struct generic_compiler {
         return nullptr;
     }
 
+    // The class records of the registry a foreign parameter dispatches in:
+    // those it read when it was last initialized, each stamped with its
+    // generation. A record registered since is not stamped, and one
+    // unregistered since is missing from the count. Either way, the lattice
+    // this registry would build is not the one the v-tables were built from.
+    static auto foreign_classes_changed(
+        const detail::foreign_parameter_info& param) -> bool {
+        std::size_t count = 0;
+
+        for (auto& ci : *param.host_classes) {
+            if (ci.generation != param.generation) {
+                return true;
+            }
+
+            ++count;
+        }
+
+        return count != param.class_record_count;
+    }
+
     // The classes of the registry a foreign parameter dispatches in, read
     // once. That registry has been initialized: it checked its records, and
-    // resolved their type ids.
+    // resolved their type ids. They have not changed since: see
+    // foreign_classes_changed().
     auto foreign_classes(const detail::foreign_parameter_info& param)
         -> foreign_class_map& {
         for (auto& registry : foreign_registries) {
@@ -684,21 +705,14 @@ struct generic_compiler {
         auto& lattice = *foreign_registries.back().lattice;
 
         // As in augment_classes(): count the classes first, because `classes`
-        // must not reallocate. A class registered since its registry was
-        // initialized is not in the v-tables: ignore it.
+        // must not reallocate.
         for (auto& ci : *param.host_classes) {
-            if (*ci.static_vptr) {
-                map.try_emplace(ci.type, nullptr);
-            }
+            map.try_emplace(ci.type, nullptr);
         }
 
         lattice.classes.reserve(map.size());
 
         for (auto& ci : *param.host_classes) {
-            if (!*ci.static_vptr) {
-                continue;
-            }
-
             auto& cls = map[ci.type];
 
             if (!cls) {
@@ -710,10 +724,6 @@ struct generic_compiler {
         }
 
         for (auto& ci : *param.host_classes) {
-            if (!*ci.static_vptr) {
-                continue;
-            }
-
             auto cls = map[ci.type];
 
             for (auto base = ci.first_base; base != ci.last_base; ++base) {
@@ -1595,9 +1605,11 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
         for (auto info : method.infos) {
             for (auto& param : range{info->foreign_begin, info->foreign_end}) {
                 if (param.generation == 0 ||
-                    param.generation != *param.host_generation) {
+                    param.generation != *param.host_generation ||
+                    foreign_classes_changed(param)) {
                     ++tr << "registry of parameter #" << param.param
-                         << " not initialized\n";
+                         << " not initialized, or not since its classes "
+                            "changed\n";
 
                     if constexpr (has_error_handler) {
                         parameter_registry_not_initialized error;
@@ -2650,10 +2662,22 @@ void registry<Policies...>::compiler<Options...>::commit_global_data(
     // its entries are gone from the generation.
     auto generation = ++static_::st.generation;
 
+    // The class records this registry read, for the registries whose methods
+    // dispatch in it: see foreign_classes_changed().
+    std::size_t class_record_count = 0;
+
+    if (!foreign_parameters.empty()) {
+        for (auto& ci : static_::st.classes) {
+            ci.generation = generation;
+            ++class_record_count;
+        }
+    }
+
     for (auto& param : foreign_parameters) {
         for (auto info : param.copies) {
             info->slot = param.slot;
             info->generation = generation;
+            info->class_record_count = class_record_count;
         }
     }
 

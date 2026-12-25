@@ -222,6 +222,10 @@ cpp:parameter_registry_not_initialized[] error. So does calling the method
 after the parameter's registry has been initialized again, if the method's
 registry has the `runtime_checks` policy: the parameter's registry rebuilds its
 v-tables, and the method's registry has to be initialized again as well.
+Likewise, once classes have been registered in the parameter's registry or
+unregistered from it - by loading or unloading a library, for example - the
+method's registry cannot be initialized until the parameter's has been
+initialized again: it raises the same error.
 Consequently, two registries cannot each have a method with a parameter that
 dispatches in the other: neither can be initialized first.
 

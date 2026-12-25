@@ -294,7 +294,40 @@ auto throws(Fn fn) -> bool {
     return false;
 }
 
+// A registry whose classes change after it is initialized. `arbiter_registry`
+// has a method that dispatches in it.
+struct Shape {
+    virtual ~Shape() {
+    }
+};
+
+struct Named {
+    virtual ~Named() {
+    }
+};
+
+struct Circle : Shape, Named {};
+
+struct shape_registry : default_registry::with<policies::vptr_map<>> {};
+
+static_assert(!detail::same_registry<shape_registry, arbiter_registry>::value);
+
+BOOST_OPENMETHOD_CLASSES(Shape, Circle, shape_registry);
+
+BOOST_OPENMETHOD(
+    paint, (virtual_<const Shape&, shape_registry>), std::string,
+    arbiter_registry);
+
+BOOST_OPENMETHOD_OVERRIDE(paint, (const Shape&), std::string) {
+    return "shape";
+}
+
+BOOST_OPENMETHOD_OVERRIDE(paint, (const Circle&), std::string) {
+    return "circle";
+}
+
 void initialize_all() {
+    initialize<shape_registry>(trace::from_env());
     initialize<zoo_registry>(trace::from_env());
     initialize<space_registry>(trace::from_env());
     initialize<garage_registry>(trace::from_env());
@@ -422,6 +455,37 @@ BOOST_AUTO_TEST_CASE(parameter_registry_initialized_again) {
 // method, one per module, each registering a record of its foreign parameters.
 // Fake a second copy of `carry`: its parameter must share the slot of the
 // first, rather than take one of its own.
+BOOST_AUTO_TEST_CASE(parameter_registry_classes_changed) {
+    initialize_all();
+
+    Circle circle;
+    BOOST_TEST(paint(circle) == "circle");
+
+    {
+        // As a module loaded now would: `Circle` again, with another base.
+        // The lattice of `shape_registry` is no longer the one its v-tables
+        // were built from.
+        use_classes<Named, Circle, shape_registry> late{};
+
+        BOOST_TEST(throws<parameter_registry_not_initialized>([] {
+            initialize<arbiter_registry>(trace::from_env());
+        }));
+
+        initialize<shape_registry>(trace::from_env());
+        initialize<arbiter_registry>(trace::from_env());
+        BOOST_TEST(paint(circle) == "circle");
+    }
+
+    // As after unloading the module: a record `shape_registry` read is gone.
+    BOOST_TEST(throws<parameter_registry_not_initialized>([] {
+        initialize<arbiter_registry>(trace::from_env());
+    }));
+
+    initialize<shape_registry>(trace::from_env());
+    initialize<arbiter_registry>(trace::from_env());
+    BOOST_TEST(paint(circle) == "circle");
+}
+
 BOOST_AUTO_TEST_CASE(copies_share_the_slot) {
     using carry_method = BOOST_OPENMETHOD_TYPE(
         carry,
@@ -465,6 +529,7 @@ BOOST_AUTO_TEST_CASE(copies_share_the_slot) {
 
     BOOST_TEST(param.slot == real_param.slot);
     BOOST_TEST(param.generation == real_param.generation);
+    BOOST_TEST(param.class_record_count == real_param.class_record_count);
     BOOST_TEST(
         std::equal(slots_strides, slots_strides + 3, real.slots_strides_ptr));
 
