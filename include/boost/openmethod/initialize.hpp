@@ -1876,7 +1876,7 @@ void registry<Policies...>::compiler<Options...>::augment_foreign_parameters() {
         return;
     }
 
-    ++tr << "Parameters of methods of other registries:\n";
+    ++tr << "Foreign parameters:\n";
     indent _(tr);
 
     auto find_class = [this](type_id type) {
