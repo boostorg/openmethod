@@ -2672,8 +2672,8 @@ void init_bad_call(bad_call& error, const Args&... args) {
 //! on it or declared by its class (see @ref registry_affinity), or `Registry`
 //! if it carries none. The classes of a virtual parameter, and the arguments
 //! passed for it, must be registered in that registry, which identifies them
-//! with its own `rtti` policy. This is how a method dispatches on classes
-//! that use different RTTI systems.
+//! with its own `rtti` policy. This is how a multi-method can dispatch on
+//! classes that use different RTTI systems.
 //!
 //! `Registry` defaults to the registry the virtual parameters of `Fn` carry,
 //! and to @ref BOOST_OPENMETHOD_DEFAULT_REGISTRY when none of them carries

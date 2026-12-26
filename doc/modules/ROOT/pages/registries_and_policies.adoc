@@ -168,8 +168,8 @@ the choice of registry feeds.
 
 The virtual parameters of a method may belong to different registries. Each
 parameter dispatches in the registry it carries, and that registry identifies
-the classes with its own `rtti` policy: this is how a method dispatches on
-classes that use different RTTI systems.
+the classes with its own `rtti` policy: this is how a multi-method can
+dispatch on classes that use different RTTI systems.
 
 In the following example, the nodes of an expression tree carry their own type
 information, and use a custom RTTI policy, as described in
