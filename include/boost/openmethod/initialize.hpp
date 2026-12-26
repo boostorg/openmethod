@@ -699,8 +699,8 @@ struct generic_compiler {
         foreign_registries.push_back(
             {param.host_classes, std::make_unique<generic_compiler>(),
                 foreign_class_map(
-                    0, foreign_hash{param.hash_type},
-                    foreign_equal{param.same_type})});
+                    0, foreign_hash{param.type_index_hash},
+                    foreign_equal{param.type_index_equal})});
         auto& map = foreign_registries.back().classes;
         auto& lattice = *foreign_registries.back().lattice;
 

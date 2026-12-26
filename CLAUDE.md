@@ -747,8 +747,8 @@ method template builds from that registry's rtti and stores in the parameter's r
   requires initializing the method's registry again.
 - **R reads S's classes itself.** `generic_compiler::foreign_classes(param)` walks S's `class_info`
   list once per foreign registry, keyed by `foreign_class_map` (an `unordered_map` on `type_id`
-  whose hash and equality are the record's `hash_type` and `same_type`), and links the result with
-  `link_classes()` - the rtti-free middle of `augment_classes` (closures, direct bases,
+  whose hash and equality are the record's `type_index_hash` and `type_index_equal`), and links
+  the result with `link_classes()` - the rtti-free middle of `augment_classes` (closures, direct bases,
   numbering), which is why it lives in the non-template `generic_compiler`. The classes are real
   `class_` objects with `foreign_name` set (`is_foreign()`), so `build_dispatch_tables`,
   `is_more_specific` and the inline-overrider dedup (which compares `class_*` vectors, not ids)

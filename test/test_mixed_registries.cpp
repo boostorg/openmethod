@@ -510,8 +510,8 @@ BOOST_AUTO_TEST_CASE(copies_share_the_slot) {
     param.host_classes = real_param.host_classes;
     param.host_generation = real_param.host_generation;
     param.vp_type = real_param.vp_type;
-    param.same_type = real_param.same_type;
-    param.hash_type = real_param.hash_type;
+    param.type_index_equal = real_param.type_index_equal;
+    param.type_index_hash = real_param.type_index_hash;
     param.type_name = real_param.type_name;
     param.method_name = real_param.method_name;
     param.missing_class = real_param.missing_class;

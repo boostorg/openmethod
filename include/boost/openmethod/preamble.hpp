@@ -498,8 +498,8 @@ struct foreign_parameter_info :
     // In the parameter's registry: the type_id of the parameter's class, and
     // how to compare, hash, name and report its type_ids.
     type_id (*vp_type)();
-    bool (*same_type)(type_id, type_id);
-    std::size_t (*hash_type)(type_id);
+    bool (*type_index_equal)(type_id, type_id);
+    std::size_t (*type_index_hash)(type_id);
     void (*type_name)(type_id, erased_ostream&);
     void (*missing_class)(type_id);
     void (*missing_base)(type_id base, type_id derived);

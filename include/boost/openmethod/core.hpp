@@ -3135,10 +3135,10 @@ method<Id, ReturnType(Parameters...), Registry>::method() {
             return ParamRtti::template static_type<
                 mp11::mp_at<VirtualClasses, Param>>();
         };
-        param.same_type = [](type_id a, type_id b) {
+        param.type_index_equal = [](type_id a, type_id b) {
             return ParamRtti::type_index(a) == ParamRtti::type_index(b);
         };
-        param.hash_type = [](type_id type) {
+        param.type_index_hash = [](type_id type) {
             auto index = ParamRtti::type_index(type);
 
             return std::hash<decltype(index)>()(index);
