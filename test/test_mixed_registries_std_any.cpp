@@ -22,7 +22,9 @@
 
 using namespace boost::openmethod;
 
-struct value_registry : default_registry::with<policies::vptr_map<>> {};
+struct value_registry :
+    default_registry::with<policies::vptr_map<>>::without<policies::type_hash> {
+};
 
 struct method_registry :
     default_registry::with<policies::throw_error_handler> {};

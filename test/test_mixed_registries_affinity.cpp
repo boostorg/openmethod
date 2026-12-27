@@ -20,7 +20,9 @@
 
 using namespace boost::openmethod;
 
-struct zoo_registry : default_registry::with<policies::vptr_map<>> {};
+struct zoo_registry :
+    default_registry::with<policies::vptr_map<>>::without<policies::type_hash> {
+};
 
 // Holds the methods.
 struct other_registry :

@@ -129,7 +129,8 @@ struct garage_registry :
 // `runtime_checks`: two registries with the same policies are the same registry.
 struct space_registry :
     default_registry::with<
-        policies::vptr_map<>, policies::throw_error_handler> {};
+        policies::vptr_map<>,
+        policies::throw_error_handler>::without<policies::type_hash> {};
 
 static_assert(!detail::same_registry<garage_registry, space_registry>::value);
 

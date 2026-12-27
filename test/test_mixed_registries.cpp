@@ -212,7 +212,8 @@ struct space_registry :
 struct arbiter_registry :
     default_registry::with<
         policies::vptr_map<>, policies::runtime_checks,
-        policies::throw_error_handler, tee_output> {};
+        policies::throw_error_handler,
+        tee_output>::without<policies::type_hash> {};
 
 static_assert(!detail::same_registry<arbiter_registry, space_registry>::value);
 
@@ -370,7 +371,9 @@ struct Named {
 
 struct Circle : Shape, Named {};
 
-struct shape_registry : default_registry::with<policies::vptr_map<>> {};
+struct shape_registry :
+    default_registry::with<policies::vptr_map<>>::without<policies::type_hash> {
+};
 
 static_assert(!detail::same_registry<shape_registry, arbiter_registry>::value);
 

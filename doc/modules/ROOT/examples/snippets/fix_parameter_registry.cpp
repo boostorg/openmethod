@@ -18,7 +18,9 @@
 using namespace boost::openmethod;
 
 // tag::classes[]
-struct animal_registry : default_registry::with<policies::vptr_map<>> {};
+struct animal_registry :
+    default_registry::with<policies::vptr_map<>>::without<policies::type_hash> {
+};
 
 struct Animal {
     virtual ~Animal() = default;

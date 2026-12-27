@@ -26,7 +26,8 @@ struct class_registry :
 
 struct method_registry :
     default_registry::with<
-        policies::vptr_map<>, policies::throw_error_handler> {};
+        policies::vptr_map<>,
+        policies::throw_error_handler>::without<policies::type_hash> {};
 
 static_assert(!detail::same_registry<class_registry, method_registry>::value);
 
