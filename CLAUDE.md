@@ -924,7 +924,9 @@ registries*.
   - `detail/` - Internal implementation details
   - `policies/` - Policy implementations
   - `interop/` - Interoperability with other systems
-- `test/` - Unit tests and compile-fail tests
+  - `experimental/` - Features that may change or go away in any release, in namespace
+    `boost::openmethod::experimental`; not in the documentation
+- `test/` - Unit tests and compile-fail tests; those of `experimental/` are in `test/experimental/`
 - `doc/modules/ROOT/examples/` - Example programs
 - `doc/modules/ROOT/pages/` - AsciiDoc documentation
 

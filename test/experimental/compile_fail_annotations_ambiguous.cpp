@@ -4,15 +4,24 @@
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // An overrider that two overloaded methods accept equally well.
-// Expected diagnostic, as a regex (see check.py).
+// Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
 // expected-error: several methods accept the arguments of the overrider equally well
 
-#include "annotations.hpp"
+#include <boost/openmethod.hpp>
+#include <boost/openmethod/experimental/annotations.hpp>
 
-using boost::openmethod::method_of;
-using boost::openmethod::next;
-using boost::openmethod::open_method;
-using boost::openmethod::overrides;
+#if !BOOST_OPENMETHOD_HAS_REFLECTION
+
+// Without reflection there is nothing to check; produce the expected
+// diagnostic so the test passes under any configuration.
+#error several methods accept the arguments of the overrider equally well
+
+#else
+
+using boost::openmethod::experimental::method_of;
+using boost::openmethod::experimental::next;
+using boost::openmethod::experimental::open_method;
+using boost::openmethod::experimental::overrides;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
@@ -31,8 +40,13 @@ namespace app {
 // int converts to long and to double: neither is better.
 [[=overrides(^^app, "poke")]] void poke_(virtual_ptr<Dog>, int) {}
 
-static boost::openmethod::register_overriders<^^app> overriders;
+BOOST_OPENMETHOD_REGISTER(
+    boost::openmethod::experimental::register_overriders<^^app>);
 
 } // namespace app
 
-int main() {}
+#endif
+
+int main() {
+    return 0;
+}

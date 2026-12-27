@@ -3,8 +3,10 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// PROTOTYPE. Methods and overriders as annotated functions, in standard C++26:
-// reflection and annotations, no token injection. In namespace `app`:
+// EXPERIMENTAL: this may change, or go away, in any release.
+//
+// Methods and overriders as annotated functions. It needs C++26 reflection;
+// without it, this header declares nothing. In namespace `app`:
 //
 //     [[=open_method]] void poke(virtual_ptr<Animal> animal) {
 //         return method_of<^^animal>::fn(animal);
@@ -13,24 +15,26 @@
 //     [[=overrides(^^app, "poke")]]
 //     void poke_(virtual_ptr<Dog> dog) { next<^^dog>(dog); }
 //
-//     static register_overriders<^^app> registrar;
+//     BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 //
 // `overrides` takes the namespace and the name of the method, because an
 // overloaded function cannot be reflected by name. The parameters of the
 // overrider select the overload. `register_overriders` registers the overriders
 // declared above it.
 
-#ifndef BOOST_OPENMETHOD_ANNOTATIONS_HPP
-#define BOOST_OPENMETHOD_ANNOTATIONS_HPP
+#ifndef BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
+#define BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
 
 #include <boost/openmethod/core.hpp>
+
+#if BOOST_OPENMETHOD_HAS_REFLECTION
 
 #include <meta>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace boost::openmethod {
+namespace boost::openmethod::experimental {
 
 struct open_method_t {};
 inline constexpr open_method_t open_method{};
@@ -169,7 +173,7 @@ consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
         registrars.push_back(substitute(^^annotated_override, {argument}));
     }
 
-    return substitute(^^tuple, registrars);
+    return substitute(^^openmethod::detail::tuple, registrars);
 }
 
 } // namespace detail
@@ -194,6 +198,8 @@ auto next(Args&&... args) -> decltype(auto) {
         template next<&[: overrider :]>(std::forward<Args>(args)...);
 }
 
-} // namespace boost::openmethod
+} // namespace boost::openmethod::experimental
+
+#endif
 
 #endif

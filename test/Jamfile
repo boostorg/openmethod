@@ -84,7 +84,7 @@ local bmi2-sources =
     test_hash_policies.cpp
     ;
 
-for local src in [ glob test_*.cpp : $(bmi2-sources) ]
+for local src in [ glob test_*.cpp experimental/test_*.cpp : $(bmi2-sources) ]
 {
   run $(src) unit_test_framework ;
 }
@@ -115,6 +115,7 @@ run mix_release_debug/main.cpp mix_release_debug/lib.cpp unit_test_framework ;
 if ! [ os.environ COVERITY_SCAN_TOKEN ]
 {
   for local src in [ glob compile_fail_*.cpp
+      experimental/compile_fail_*.cpp
       ../doc/modules/ROOT/examples/troubleshooting/compile_fail_*.cpp ]
   {
     compile-fail $(src) ;
