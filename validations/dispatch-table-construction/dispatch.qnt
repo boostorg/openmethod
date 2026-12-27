@@ -5,8 +5,8 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
-// Run against openmethod 236495d
-// (doc: small fixes (#148)).
+// Run against openmethod ad871ec
+// (fix: next could call an overrider that does not accept the arguments).
 //
 // A model of initialize()'s dispatch table construction
 // (include/boost/openmethod/initialize.hpp), checked against declarative specs.
@@ -18,17 +18,15 @@
 //
 //   augment_classes      direct bases by sort-and-mark, cones (transitive_derived)
 //   build_dispatch_tables groups keyed by applicability masks, strides, the
-//                        cell table, select_dominant_overriders and `next`
+//                        cell table, select_overrider, and `next` per cell
+//                        with its tables
 //
 // The invariants compare the result with what it is supposed to compute.
 // Slot allocation is modelled separately (../slot-allocation); here a v-table
 // entry is looked up by (method, parameter) instead of by slot.
 //
 //   quint run dispatch.qnt --max-steps=1 --max-samples=20000 \
-//       --invariant=coreInvariants --backend=rust
-//
-// 236495d violates `selectionOk`, rarely, and `nextConsistent`, at once.
-// `coreInvariants` is all but the latter, `allInvariants` is all of them.
+//       --invariant=allInvariants --backend=rust
 //
 // Bounds: N classes (base ids lower than derived ones, so a class is
 // registered after its bases), arity <= 3, <= 4 overriders, n2216 off.
@@ -163,37 +161,22 @@ module dispatch {
     r._1 and not(r._2)
   }
 
-  // select_dominant_overriders on the candidates `cl` (overrider indices, in
-  // overrider order), as the C++ does it: pairwise elimination.
-  def dominant(m: int, cl: List[int]): Res = {
-    val n = cl.length()
-    val r = range(0, n).foldl(
-      { alive: cl.foldl([], (l, x) => l.append(true)), pick: 0, remaining: 0 },
-      (st, i) => {
-        val alive = range(i + 1, n).foldl(st.alive, (al, j) =>
-          if (not(al[i]) or not(al[j])) al
-          else if (moreSpecific(ovs(m)[cl[i]], ovs(m)[cl[j]])) al.replaceAt(j, false)
-          else if (moreSpecific(ovs(m)[cl[j]], ovs(m)[cl[i]])) al.replaceAt(i, false)
-          else al)
-        if (alive[i]) { alive: alive, pick: i, remaining: st.remaining + 1 }
-        else { ...st, alive: alive }
-      })
-    if (r.remaining == 0) NI else if (r.remaining > 1) Amb else Ov(cl[r.pick])
-  }
-
   def ordered(m: int, s: Set[int]): List[int] =
     range(0, ovs(m).length()).select(i => s.contains(i))
 
-  // A cell and its winner's `next`, from the cell's candidate set.
-  def cellAndNext(m: int, cands: Set[int]): (Res, Res) = {
-    val res = dominant(m, ordered(m, cands))
-    match res {
-      | Ov(w) =>
-        if (cands.size() == 1) (res, NI)
-        else (res, dominant(m, ordered(m, cands.exclude(Set(w)))))
-      | _ => (res, NI)
-    }
-  }
+  // The overriders that overrider i is more specific than: a row of the
+  // `dominates` matrix.
+  def dominates(m: int, i: int): Set[int] =
+    ovs(m).indices().filter(j => j != i and moreSpecific(ovs(m)[i], ovs(m)[j]))
+
+  // select_overrider: the first candidate, in overrider order, more specific
+  // than all the others.
+  def selectOverrider(m: int, cands: Set[int]): Res =
+    if (cands == Set()) NI
+    else ordered(m, cands).foldl(Amb, (r, i) =>
+      if (r != Amb) r
+      else if (cands.exclude(Set(i)).subseteq(dominates(m, i))) Ov(i)
+      else Amb)
 
   // The overriders applicable to class c in dimension d.
   def applicable(m: int, d: int, c: int): Set[int] =
@@ -224,9 +207,55 @@ module dispatch {
           l2.append((cell._1 + groupIndex(m, d, mask) * stride(m, d),
                      cell._2.intersect(mask))))))
 
-  // The dispatch table: each cell, and its winner's `next`.
-  def table(m: int): int -> (Res, Res) =
-    cells(m).foldl(Map(), (t, cell) => t.put(cell._1, cellAndNext(m, cell._2)))
+  // Each cell's candidates, by cell index.
+  def cellCands(m: int): int -> Set[int] =
+    cells(m).foldl(Map(), (t, cell) => t.put(cell._1, cell._2))
+
+  val allCellCands: int -> (int -> Set[int]) =
+    methods.indices().mapBy(m => cellCands(m))
+
+  // The dispatch table.
+  val tables: int -> (int -> Res) =
+    methods.indices().mapBy(m =>
+      allCellCands.get(m).keys().mapBy(k => selectOverrider(m, allCellCands.get(m).get(k))))
+
+  // The `next` of an overrider: the value seen in the first cell that had it
+  // as a candidate, and, from the first cell that computed another one, a
+  // table with an entry per cell.
+  type NextState = { has: bool, first: Res, table: List[Res] }
+
+  pure def pad(l: List[Res], n: int, v: Res): List[Res] =
+    range(l.length(), n).foldl(l, (a, i) => a.append(v))
+
+  // build_dispatch_table walks the cells in index order and, for every
+  // candidate x of a cell, selects among the candidates x is more specific
+  // than. On the first difference, the table is filled with the value seen so
+  // far for the cells already walked.
+  def nextStates(m: int): int -> NextState = {
+    val cc = allCellCands.get(m)
+    val n = cc.keys().size()
+    val built = range(0, n).foldl(
+      ovs(m).indices().mapBy(x => { has: false, first: NI, table: [] }),
+      (st, k) => cc.get(k).fold(st, (st2, x) => {
+        val nx = selectOverrider(m, cc.get(k).intersect(dominates(m, x)))
+        val s0 = st2.get(x)
+        val s1 =
+          if (not(s0.has)) { has: true, first: nx, table: [] }
+          else if (s0.table == [] and nx != s0.first) { ...s0, table: pad([], k, s0.first) }
+          else s0
+        val s2 =
+          if (s1.table == []) s1
+          else { ...s1, table: pad(s1.table, k + 1, s1.first).replaceAt(k, nx) }
+        st2.set(x, s2)
+      }))
+    built.keys().mapBy(x => {
+      val s0 = built.get(x)
+      if (s0.table == []) s0 else { ...s0, table: pad(s0.table, n, s0.first) }
+    })
+  }
+
+  val allNextStates: int -> (int -> NextState) =
+    methods.indices().mapBy(m => nextStates(m))
 
   // The v-table entries, as written for every method, dimension and class: a
   // map from (class, (method, dimension)) to the group. The slot of each
@@ -265,7 +294,19 @@ module dispatch {
       i + vtbl.get((args[d], (m, d))) * stride(m, d))
 
   def dispatch(m: int, args: List[int]): Res =
-    table(m).get(cellIndex(m, args))._1
+    tables.get(m).get(cellIndex(m, args))
+
+  // `next` called from overrider x: next<x> is a plain pointer, or fn_next<x>,
+  // which finds the cell as a call does and reads x's table.
+  def nextCall(m: int, x: int, args: List[int]): Res = {
+    val s = allNextStates.get(m).get(x)
+    if (s.table == []) s.first else s.table[cellIndex(m, args)]
+  }
+
+  // What `next` should call from x: the best of the applicable overriders x
+  // is more specific than.
+  def nextSpec(m: int, x: int, args: List[int]): Res =
+    bestViable(m, specCandidates(m, args).filter(y => moreSpecific(ovs(m)[x], ovs(m)[y])))
 
   // ---------------------------------------------------------------------------
   // Invariants
@@ -286,29 +327,30 @@ module dispatch {
   val dispatchOk: bool =
     methods.indices().forall(m =>
       argTuples(m).forall(args =>
-        dispatch(m, args) == dominant(m, ordered(m, specCandidates(m, args)))))
+        dispatch(m, args) == selectOverrider(m, specCandidates(m, args))))
 
-  // Pairwise elimination finds the best viable overrider.
+  // select_overrider finds the best viable overrider.
   val selectionOk: bool =
     methods.indices().forall(m =>
       argTuples(m).forall(args =>
-        dominant(m, ordered(m, specCandidates(m, args))) == bestViable(m, specCandidates(m, args))))
+        selectOverrider(m, specCandidates(m, args)) == bestViable(m, specCandidates(m, args))))
 
-  // Every cell an overrider wins computes the same `next` for it, so it does
-  // not matter which one is written last.
-  val nextConsistent: bool =
-    methods.indices().forall(m => {
-      val t = table(m)
-      ovs(m).indices().forall(w => {
-        val nexts = t.keys().filter(i => t.get(i)._1 == Ov(w)).map(i => t.get(i)._2)
-        nexts.size() <= 1
-      })
-    })
+  // `next`, called from any applicable overrider, calls the best of the
+  // applicable overriders it is more specific than.
+  val nextOk: bool =
+    methods.indices().forall(m =>
+      argTuples(m).forall(args =>
+        specCandidates(m, args).forall(x => nextCall(m, x, args) == nextSpec(m, x, args))))
 
-  val coreInvariants: bool =
-    hierarchyOk and cellIndicesOk and dispatchOk and selectionOk
+  // Only a multi-method needs a table of `next`s: with one virtual parameter,
+  // an overrider beats only those whose class is a base of its own.
+  val nextTablesOk: bool =
+    methods.indices().forall(m =>
+      arity(m) > 1 or ovs(m).indices().forall(x => allNextStates.get(m).get(x).table == []))
 
-  val allInvariants: bool = coreInvariants and nextConsistent
+  val allInvariants: bool =
+    hierarchyOk and cellIndicesOk and dispatchOk and selectionOk and nextOk and
+    nextTablesOk
 
   // ---------------------------------------------------------------------------
   // Drawing a program
