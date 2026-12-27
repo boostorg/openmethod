@@ -1679,7 +1679,8 @@ class virtual_ptr<
 
     virtual_ptr(const virtual_ptr& other) = default;
 
-    virtual_ptr(virtual_ptr&& other) :
+    virtual_ptr(virtual_ptr&& other) noexcept(
+        std::is_nothrow_move_constructible_v<SmartPtr>) :
         vp(std::exchange(
             other.vp, detail::box_vptr<use_indirect_vptrs>(detail::null_vptr))),
         obj(std::move(other.obj)) {
@@ -1841,7 +1842,8 @@ class virtual_ptr<
             BOOST_OPENMETHOD_UNLESS_MRDOCS(detail::)
                 SameSmartPtr<SmartPtr, Other, Registry> &&
             std::is_constructible_v<SmartPtr, Other&&>>>
-    virtual_ptr(virtual_ptr<Other, Registry>&& other) :
+    virtual_ptr(virtual_ptr<Other, Registry>&& other) noexcept(
+        std::is_nothrow_constructible_v<SmartPtr, Other&&>) :
         vp(std::exchange(
             other.vp, detail::box_vptr<use_indirect_vptrs>(detail::null_vptr))),
         obj(std::move(other.obj)) {
@@ -2020,7 +2022,8 @@ class virtual_ptr<
             BOOST_OPENMETHOD_UNLESS_MRDOCS(detail::)
                 SameSmartPtr<SmartPtr, Other, Registry> &&
             std::is_assignable_v<SmartPtr, Other&&>>>
-    virtual_ptr& operator=(virtual_ptr<Other, Registry>&& other) {
+    virtual_ptr& operator=(virtual_ptr<Other, Registry>&& other) noexcept(
+        std::is_nothrow_assignable_v<SmartPtr&, Other&&>) {
         vp = std::exchange(
             other.vp, detail::box_vptr<use_indirect_vptrs>(detail::null_vptr));
         obj = std::move(other.obj);

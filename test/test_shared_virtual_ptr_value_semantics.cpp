@@ -26,6 +26,14 @@ static_assert(!SameSmartPtr<
     std::shared_ptr<Animal>, shared_virtual_ptr<std::unique_ptr<Dog>>,
     default_registry>);
 
+// Moves are noexcept, so containers relocate by moving, not copying.
+static_assert(std::is_nothrow_move_constructible_v<shared_virtual_ptr<Animal>>);
+static_assert(std::is_nothrow_move_assignable_v<shared_virtual_ptr<Animal>>);
+static_assert(std::is_nothrow_constructible_v<
+    shared_virtual_ptr<Animal>, shared_virtual_ptr<Dog>&&>);
+static_assert(std::is_nothrow_assignable_v<
+    shared_virtual_ptr<Animal>&, shared_virtual_ptr<Dog>&&>);
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(
     shared_virtual_ptr_value, Registry, test_policies) {
     static_assert(std::is_same_v<
