@@ -451,6 +451,62 @@ BOOST_OPENMETHOD(
 BOOST_OPENMETHOD_OVERRIDE(use, (const Hammer&), void) {
 }
 
+struct orchard_registry :
+    default_registry::with<
+        unique<5>, policies::throw_error_handler, tee_output> {};
+
+struct picker_registry : default_registry::with<unique<6>> {};
+
+// `Fruit`, the class of the parameter, is not registered.
+BOOST_OPENMETHOD_CLASSES(Apple, orchard_registry);
+
+BOOST_OPENMETHOD(
+    pick, (virtual_<const Fruit&, orchard_registry>), void, picker_registry);
+
+BOOST_OPENMETHOD_OVERRIDE(pick, (const Apple&), void) {
+}
+
+// -----------------------------------------------------------------------------
+// Each pair of bases has a common derived class, so the three methods use
+// three slots, and the class that has the first and the last has a hole.
+
+struct Red {
+    virtual ~Red() {
+    }
+};
+
+struct Green {
+    virtual ~Green() {
+    }
+};
+
+struct Blue {
+    virtual ~Blue() {
+    }
+};
+
+struct Yellow : Red, Green {};
+struct Cyan : Green, Blue {};
+struct Magenta : Red, Blue {};
+
+struct color_registry : default_registry::with<unique<7>, tee_output> {};
+
+BOOST_OPENMETHOD_CLASSES(
+    Red, Green, Blue, Yellow, Cyan, Magenta, color_registry);
+
+BOOST_OPENMETHOD(red, (virtual_<const Red&>), void, color_registry);
+BOOST_OPENMETHOD(green, (virtual_<const Green&>), void, color_registry);
+BOOST_OPENMETHOD(blue, (virtual_<const Blue&>), void, color_registry);
+
+BOOST_OPENMETHOD_OVERRIDE(red, (const Red&), void) {
+}
+
+BOOST_OPENMETHOD_OVERRIDE(green, (const Green&), void) {
+}
+
+BOOST_OPENMETHOD_OVERRIDE(blue, (const Blue&), void) {
+}
+
 void initialize_all() {
     initialize<shape_registry>(trace::from_env());
     initialize<zoo_registry>(trace::from_env());
@@ -742,4 +798,22 @@ BOOST_AUTO_TEST_CASE(erased_ostream_values) {
        << reinterpret_cast<const void*>(std::uintptr_t(0x2a));
 
     BOOST_TEST(text == "id 42 at 2a");
+}
+
+// The parameter's registry does not know the parameter's class: it finds out
+// when it is initialized, before the method's registry is.
+BOOST_AUTO_TEST_CASE(foreign_parameter_class_not_registered) {
+    try {
+        traced_initialize<orchard_registry>();
+        BOOST_TEST_FAIL("missing_class expected");
+    } catch (const missing_class& error) {
+        BOOST_TEST(
+            (orchard_registry::rtti::type_index(error.type) ==
+                orchard_registry::rtti::type_index(
+                    orchard_registry::rtti::static_type<Fruit>())));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(trace_shows_holes) {
+    BOOST_TEST(contains(traced_initialize<color_registry>(), "empty\n"));
 }
