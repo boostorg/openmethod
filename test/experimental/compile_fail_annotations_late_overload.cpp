@@ -33,7 +33,7 @@ namespace app {
     method_of<^^animal>::fn(animal, i);
 }
 
-[[=overrides(^^app, "poke")]] void poke_(virtual_ptr<Dog> dog, int i) {
+[[=overrides("poke")]] void poke_(virtual_ptr<Dog> dog, int i) {
     next<^^dog>(dog, i);
 }
 

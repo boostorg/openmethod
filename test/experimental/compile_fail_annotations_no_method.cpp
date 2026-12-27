@@ -5,7 +5,7 @@
 
 // The name is that of an ordinary function.
 // Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
-// expected-error: no method has this name
+// expected-error: cannot find a method with this name
 
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/experimental/annotations.hpp>
@@ -14,7 +14,7 @@
 
 // Without reflection there is nothing to check; produce the expected
 // diagnostic so the test passes under any configuration.
-#error no method has this name
+#error cannot find a method with this name
 
 #else
 
@@ -31,7 +31,7 @@ namespace app {
 
 void poke(virtual_ptr<Animal>) {}
 
-[[=overrides(^^app, "poke")]] void poke_(virtual_ptr<Dog>) {}
+[[=overrides("poke")]] void poke_(virtual_ptr<Dog>) {}
 
 BOOST_OPENMETHOD_REGISTER(
     boost::openmethod::experimental::register_overriders<^^app>);

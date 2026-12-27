@@ -12,15 +12,22 @@
 //         return method_of<^^animal>::fn(animal);
 //     }
 //
-//     [[=overrides(^^app, "poke")]]
+//     [[=overrides("poke")]]
 //     void poke_(virtual_ptr<Dog> dog) { next<^^dog>(dog); }
 //
 //     BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 //
-// `overrides` takes the namespace and the name of the method, because an
-// overloaded function cannot be reflected by name. The parameters of the
-// overrider select the overload. `register_overriders` registers the overriders
-// declared above it.
+// `overrides` takes the name of the method, because an overloaded function
+// cannot be reflected. The method is looked up like the function in a call
+// `poke(dog)`, made where the overrider is declared: in the namespaces that
+// enclose the overrider, innermost first, and in those associated with the types
+// of its parameters (ADL). `overrides(^^ns, "poke")` looks in namespace `ns`
+// only. The parameters of the overrider then select the overload.
+//
+// The lookup sees methods only: other functions, and using-declarations and
+// using-directives, are ignored. So is namespace `std`, in ADL.
+//
+// `register_overriders` registers the overriders declared above it.
 
 #ifndef BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
 #define BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
@@ -40,8 +47,12 @@ struct open_method_t {};
 inline constexpr open_method_t open_method{};
 
 struct overrides {
-    std::meta::info scope;
+    std::meta::info scope; // null: look the name up
     const char* name;
+
+    consteval explicit overrides(std::string_view name) :
+        overrides(std::meta::info{}, name) {
+    }
 
     consteval overrides(std::meta::info scope, std::string_view name) :
         scope(scope), name(std::define_static_string(name)) {
@@ -89,6 +100,132 @@ consteval auto parameter_types(std::meta::info function)
     return types;
 }
 
+consteval void append_methods(
+    std::vector<std::meta::info>& methods, std::meta::info scope,
+    std::string_view name) {
+    for (auto member :
+         members_of(scope, std::meta::access_context::unchecked())) {
+        if (is_function(member) && has_identifier(member) &&
+            identifier_of(member) == name &&
+            has_annotation(member, ^^open_method_t)) {
+            methods.push_back(member);
+        }
+    }
+}
+
+consteval auto is_in_std(std::meta::info scope) -> bool {
+    for (; scope != ^^::; scope = parent_of(scope)) {
+        if (scope == ^^std) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+consteval void append_namespace_of(
+    std::vector<std::meta::info>& namespaces, std::meta::info entity) {
+    do {
+        if (!has_parent(entity)) {
+            return; // a local class
+        }
+
+        entity = parent_of(entity);
+    } while (!is_namespace(entity));
+
+    // Declaring a method in `std` is not allowed, and `std` is large.
+    if (!is_in_std(entity)) {
+        openmethod::detail::push_unique(namespaces, entity);
+    }
+}
+
+// The ranges are held in named locals to work around GCC PR124645, like in
+// detail/reflection.hpp.
+consteval void append_bases_namespaces(
+    std::vector<std::meta::info>& namespaces, std::meta::info type) {
+    auto bases = bases_of(type, std::meta::access_context::unchecked());
+
+    for (auto base : bases) {
+        append_namespace_of(namespaces, dealias(type_of(base)));
+        append_bases_namespaces(namespaces, dealias(type_of(base)));
+    }
+}
+
+// The namespaces associated with a type, as in [basic.lookup.argdep].
+consteval void append_associated_namespaces(
+    std::vector<std::meta::info>& namespaces, std::meta::info type) {
+    type = dealias(remove_cvref(type));
+
+    if (is_pointer_type(type)) {
+        append_associated_namespaces(namespaces, remove_pointer(type));
+    } else if (is_array_type(type)) {
+        append_associated_namespaces(namespaces, remove_all_extents(type));
+    } else if (is_function_type(type)) {
+        append_associated_namespaces(namespaces, return_type_of(type));
+
+        auto parameters = parameters_of(type);
+
+        for (auto parameter : parameters) {
+            append_associated_namespaces(namespaces, parameter);
+        }
+    } else if (is_enum_type(type)) {
+        append_namespace_of(namespaces, type);
+    } else if (is_class_type(type) || is_union_type(type)) {
+        append_namespace_of(namespaces, type);
+
+        if (is_complete_type(type)) {
+            append_bases_namespaces(namespaces, type);
+        }
+
+        if (has_template_arguments(type)) {
+            auto arguments = template_arguments_of(type);
+
+            for (auto argument : arguments) {
+                if (is_type(argument)) {
+                    append_associated_namespaces(namespaces, argument);
+                } else if (is_template(argument)) {
+                    append_namespace_of(namespaces, argument);
+                }
+            }
+        }
+    }
+}
+
+consteval auto find_methods(std::meta::info overrider, overrides target)
+    -> std::vector<std::meta::info> {
+    std::vector<std::meta::info> methods;
+
+    if (target.scope != std::meta::info{}) {
+        append_methods(methods, target.scope, target.name);
+
+        return methods;
+    }
+
+    auto scope = overrider;
+
+    do {
+        scope = parent_of(scope);
+
+        if (is_namespace(scope)) {
+            append_methods(methods, scope, target.name);
+        }
+    } while (methods.empty() && scope != ^^::);
+
+    std::vector<std::meta::info> namespaces;
+
+    for (auto type : parameter_types(overrider)) {
+        append_associated_namespaces(namespaces, type);
+    }
+
+    for (auto associated : namespaces) {
+        if (associated != scope) { // else already searched
+            append_methods(methods, associated, target.name);
+        }
+    }
+
+    return methods;
+}
+
 consteval auto locate_method(std::meta::info overrider) -> std::meta::info {
     auto found = annotations_of_with_type(overrider, ^^overrides);
 
@@ -97,28 +234,20 @@ consteval auto locate_method(std::meta::info overrider) -> std::meta::info {
             "next: not in a function annotated with `overrides`", overrider);
     }
 
-    auto target = extract<overrides>(found[0]);
     auto arguments = parameter_types(overrider);
     std::vector<std::meta::info> candidates;
     bool viable = false;
 
-    for (auto member :
-         members_of(target.scope, std::meta::access_context::unchecked())) {
-        if (!is_function(member) || !has_identifier(member) ||
-            identifier_of(member) != target.name ||
-            !has_annotation(member, ^^open_method_t)) {
-            continue;
-        }
-
-        std::vector<std::meta::info> args{std::meta::reflect_constant(member)};
-        args.append_range(parameter_types(member));
+    for (auto method : find_methods(overrider, extract<overrides>(found[0]))) {
+        std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
+        args.append_range(parameter_types(method));
         candidates.push_back(substitute(^^candidate, args));
         viable = viable || is_invocable_type(candidates.back(), arguments);
     }
 
     if (candidates.empty()) {
         throw std::meta::exception(
-            "overrides: no method has this name", overrider);
+            "overrides: cannot find a method with this name", overrider);
     }
 
     if (!viable) {

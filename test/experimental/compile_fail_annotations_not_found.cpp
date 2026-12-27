@@ -33,7 +33,7 @@ namespace app {
     method_of<^^animal>::fn(animal);
 }
 
-[[=overrides(^^app, "poke")]] void poke_(virtual_ptr<Dog>, int) {}
+[[=overrides("poke")]] void poke_(virtual_ptr<Dog>, int) {}
 
 BOOST_OPENMETHOD_REGISTER(
     boost::openmethod::experimental::register_overriders<^^app>);

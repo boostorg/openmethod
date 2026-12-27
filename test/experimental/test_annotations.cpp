@@ -24,6 +24,7 @@ BOOST_AUTO_TEST_CASE(reflection_not_supported) {
 
 #include <sstream>
 #include <string>
+#include <vector>
 
 using boost::openmethod::virtual_ptr;
 using namespace boost::openmethod::experimental;
@@ -159,12 +160,12 @@ void postfix(virtual_ptr<const Node> node, std::ostream& os) {
     method_of<^^node>::fn(node, os);
 }
 
-[[=overrides(^^ast, "postfix")]]
+[[=overrides("postfix")]]
 void postfix_(virtual_ptr<const Variable> var, std::ostream& os) {
     os << var->value;
 }
 
-[[=overrides(^^ast, "postfix")]]
+[[=overrides("postfix")]]
 void postfix_(virtual_ptr<const Plus> plus, std::ostream& os) {
     postfix(plus->left, os);
     os << ' ';
@@ -172,7 +173,7 @@ void postfix_(virtual_ptr<const Plus> plus, std::ostream& os) {
     os << " +";
 }
 
-[[=overrides(^^ast, "postfix")]]
+[[=overrides("postfix")]]
 void postfix_(virtual_ptr<const BigPlus> plus, std::ostream& os) {
     os << '[';
     next<^^plus>(plus, os);
@@ -194,5 +195,180 @@ BOOST_AUTO_TEST_CASE(recursive_method) {
 }
 
 } // namespace ast
+
+// Looking up the method.
+namespace lookup {
+
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+[[=open_method]] std::string poke(virtual_ptr<Animal> animal) {
+    return method_of<^^animal>::fn(animal);
+}
+
+namespace enclosing {
+
+// Not a method: it hides nothing.
+void bark(int) {
+}
+
+namespace inner {
+
+[[=overrides("bark")]] std::string bark_(int, virtual_ptr<Dog>);
+
+} // namespace inner
+} // namespace enclosing
+
+[[=open_method]] std::string bark(int i, virtual_ptr<Animal> animal) {
+    return method_of<^^animal>::fn(i, animal);
+}
+
+namespace enclosing::inner {
+
+std::string bark_(int, virtual_ptr<Dog>) {
+    return "woof";
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^enclosing::inner>);
+
+} // namespace enclosing::inner
+
+[[=overrides("poke")]] std::string poke_(virtual_ptr<Dog>) {
+    return "bark";
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^lookup>);
+BOOST_OPENMETHOD_CLASSES(Animal, Dog);
+
+BOOST_AUTO_TEST_CASE(enclosing_namespaces) {
+    boost::openmethod::initialize();
+
+    Dog dog;
+
+    BOOST_TEST(poke(dog) == "bark");
+    BOOST_TEST(bark(0, dog) == "woof");
+}
+
+} // namespace lookup
+
+// A method in an inner namespace hides those of the same name further out: the
+// outer `poke` would be ambiguous with the inner one.
+namespace hiding {
+
+[[=open_method]] std::string poke(virtual_ptr<ast::Node> node) {
+    return method_of<^^node>::fn(node);
+}
+
+namespace inner {
+
+[[=open_method]] std::string poke(virtual_ptr<ast::Node> node) {
+    return method_of<^^node>::fn(node);
+}
+
+[[=overrides("poke")]] std::string poke_(virtual_ptr<ast::Variable>) {
+    return "inner";
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^inner>);
+
+BOOST_AUTO_TEST_CASE(inner_method_hides_outer) {
+    boost::openmethod::initialize();
+
+    ast::Variable variable{1};
+
+    BOOST_TEST(poke(variable) == "inner");
+}
+
+} // namespace inner
+} // namespace hiding
+
+// ADL: the namespace of a base, of the argument of a class template, of an
+// enumeration, and of the class a pointer points to.
+namespace adl_shapes {
+
+struct Shape {
+    virtual ~Shape() = default;
+};
+
+[[=open_method]] int sides(virtual_ptr<Shape> shape) {
+    return method_of<^^shape>::fn(shape);
+}
+
+} // namespace adl_shapes
+
+namespace adl_enum {
+
+enum class unit { metre };
+
+[[=open_method]] int length(virtual_ptr<adl_shapes::Shape> shape, unit u) {
+    return method_of<^^shape>::fn(shape, u);
+}
+
+} // namespace adl_enum
+
+namespace adl_pointer {
+
+struct Pen {};
+
+[[=open_method]]
+int draw(virtual_ptr<adl_shapes::Shape> shape, const Pen* pen) {
+    return method_of<^^shape>::fn(shape, pen);
+}
+
+} // namespace adl_pointer
+
+namespace adl_template {
+
+struct Color {};
+
+[[=open_method]]
+int paint(virtual_ptr<adl_shapes::Shape> shape, std::vector<Color> colors) {
+    return method_of<^^shape>::fn(shape, colors);
+}
+
+} // namespace adl_template
+
+namespace adl_app {
+
+struct Square : adl_shapes::Shape {};
+
+BOOST_OPENMETHOD_CLASSES(adl_shapes::Shape, Square);
+
+[[=overrides("sides")]] int sides_(virtual_ptr<Square>) {
+    return 4;
+}
+
+[[=overrides("length")]] int length_(virtual_ptr<Square>, adl_enum::unit) {
+    return 5;
+}
+
+[[=overrides("draw")]]
+int draw_(virtual_ptr<Square>, const adl_pointer::Pen*) {
+    return 6;
+}
+
+[[=overrides("paint")]]
+int paint_(virtual_ptr<Square>, std::vector<adl_template::Color> colors) {
+    return static_cast<int>(colors.size());
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^adl_app>);
+
+BOOST_AUTO_TEST_CASE(argument_dependent_lookup) {
+    boost::openmethod::initialize();
+
+    Square square;
+    adl_pointer::Pen pen;
+
+    BOOST_TEST(sides(square) == 4);
+    BOOST_TEST(length(square, adl_enum::unit::metre) == 5);
+    BOOST_TEST(draw(square, &pen) == 6);
+    BOOST_TEST(paint(square, std::vector<adl_template::Color>(7)) == 7);
+}
+
+} // namespace adl_app
 
 #endif
