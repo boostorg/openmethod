@@ -1148,7 +1148,7 @@ template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::install_global_tables() {
     if (!compilation_done) {
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 
     // Report before installing, not after. Everything printed here is
@@ -1418,7 +1418,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
                     error_handler::error(error);
                 }
 
-                abort();
+                abort(); // LCOV_EXCL_LINE
             }
 
             if (rtc != rtb) {
@@ -1653,7 +1653,7 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                         error_handler::error(error);
                     }
 
-                    abort();
+                    abort(); // LCOV_EXCL_LINE
                 }
 
                 method.vp.push_back(class_);
@@ -1811,7 +1811,7 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                         error_handler::error(error);
                     }
 
-                    abort();
+                    abort(); // LCOV_EXCL_LINE
                 }
             }
 
@@ -1845,7 +1845,7 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                         error_handler::error(error);
                     }
 
-                    abort();
+                    abort(); // LCOV_EXCL_LINE
                 }
             }
 
@@ -3052,7 +3052,7 @@ inline auto initialize(Options&&... options) {
             Registry::error_handler::error(odr_violation());
         }
 
-        std::abort();
+        std::abort(); // LCOV_EXCL_LINE
     }
 
     typename Registry::template compiler<Options...> comp(

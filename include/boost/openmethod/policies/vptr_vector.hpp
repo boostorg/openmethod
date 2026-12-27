@@ -217,7 +217,7 @@ struct vptr_vector : vptr {
                             Registry::error_handler::error(error);
                         }
 
-                        abort();
+                        abort(); // LCOV_EXCL_LINE
                     }
                 }
             }

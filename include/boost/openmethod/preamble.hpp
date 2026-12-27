@@ -1637,7 +1637,7 @@ void registry<Policies...>::require_initialized() {
                 error_handler::error(not_initialized());
             }
 
-            abort();
+            abort(); // LCOV_EXCL_LINE
         }
     }
 }

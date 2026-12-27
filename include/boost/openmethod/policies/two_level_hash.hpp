@@ -438,7 +438,7 @@ auto two_level_hash<Lambda, MaxDoublings>::fn<Registry>::initialize(
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 
     st().m1 = m1;
@@ -476,7 +476,7 @@ void two_level_hash<Lambda, MaxDoublings>::fn<Registry>::check(
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 }
 

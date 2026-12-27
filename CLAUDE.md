@@ -321,6 +321,13 @@ Tests require these C++17 features (checked by Boost.Build):
 - structured bindings
 - `<charconv>`, `<string_view>`, `<variant>` headers
 
+### Coverage exclusions
+
+An `abort()` that follows a call to the error handler runs only if the handler returns, and then
+ends the program, so no unit test covers it. Mark it `abort(); // LCOV_EXCL_LINE`, with nothing
+after the marker: lcov (the Linux coverage job) and Boost.CI's `opencppcoverage.ps1` (the Windows
+one) both leave such lines out. `.codecov.yml` can only ignore whole paths.
+
 ### Documentation (AsciiDoc)
 
 Prose lives in `doc/modules/ROOT/pages/*.adoc`; explanations belong there, not in comments inside
