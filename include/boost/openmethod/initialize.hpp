@@ -996,7 +996,7 @@ struct msvc_tuple_get<false, T> {
 template<class... Policies>
 template<class... Options>
 registry<Policies...>::compiler<Options...>::compiler(Options... opts) :
-    options(opts...) {
+    options(std::forward<Options>(opts)...) {
     if constexpr (has_trace) {
 #ifdef _MSC_VER
         tr.on = detail::msvc_tuple_get<has_trace, trace>::fn(options).on;
@@ -1774,10 +1774,11 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                      << "\n";
                 indent _(tr);
 
+                bitvec mask(m.overriders.size());
+
                 for (auto arg_class : vp->cone()) {
                     ++tr << "overriders applicable to " << *arg_class << "\n";
-                    bitvec mask;
-                    mask.resize(m.overriders.size());
+                    mask.reset();
 
                     std::size_t group_index = 0;
                     indent _2(tr);
@@ -1838,7 +1839,13 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
         {
             ++tr << "building dispatch table\n";
             bitvec all(m.overriders.size());
-            all = ~all;
+            all.set();
+            m.dispatch_table.reserve(
+                std::accumulate(
+                    groups.begin(), groups.end(), std::size_t(1),
+                    [](std::size_t n, const group_map& g) {
+                        return n * g.size();
+                    }));
             build_dispatch_table(m, dims - 1, groups.end() - 1, all, true);
 
             for (auto& overrider : m.overriders) {
@@ -1963,14 +1970,16 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
             // table.
 
             auto cell = m.dispatch_table.size() - 1;
+            bitvec beaten;
 
             for (
                 auto i = mask.find_first(); i != bitvec::npos;
                 i = mask.find_next(i)) {
                 auto& candidate = m.overriders[i];
                 bool next_ambiguous = false;
-                auto next =
-                    select_overrider(m, mask & m.dominates[i], next_ambiguous);
+                beaten = mask;
+                beaten &= m.dominates[i];
+                auto next = select_overrider(m, beaten, next_ambiguous);
 
                 if (&candidate == overrider) {
                     ++tr << "next -> " << spec_name(m, next) << "\n";
@@ -2248,15 +2257,18 @@ auto registry<Policies...>::compiler<Options...>::select_overrider(
         return &m.not_implemented;
     }
 
+    auto others = candidates;
+
     for (
         auto i = candidates.find_first(); i != bitvec::npos;
         i = candidates.find_next(i)) {
-        auto others = candidates;
         others.reset(i);
 
         if (others.is_subset_of(m.dominates[i])) {
             return &m.overriders[i];
         }
+
+        others.set(i);
     }
 
     ambiguous = true;
