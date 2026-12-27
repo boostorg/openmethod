@@ -5,7 +5,9 @@
 
 #include <any>
 #include <string>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/interop/std_any.hpp>
@@ -390,6 +392,40 @@ BOOST_AUTO_TEST_CASE(virtual_any_bad_call_types) {
     } catch (...) {
         BOOST_FAIL("wrong exception");
     }
+}
+} // namespace BOOST_OPENMETHOD_GENSYM
+
+namespace BOOST_OPENMETHOD_GENSYM {
+
+// -----------------------------------------------------------------------------
+// moves are noexcept, so a vector that grows moves its elements
+
+static_assert(std::is_nothrow_move_constructible_v<virtual_any<std::any>>);
+static_assert(std::is_nothrow_move_assignable_v<virtual_any<std::any>>);
+
+struct Counted {
+    Counted() = default;
+    Counted(const Counted&) {
+        ++copies;
+    }
+    Counted(Counted&&) noexcept {
+    }
+
+    inline static int copies = 0;
+};
+
+BOOST_OPENMETHOD_CLASSES(std::any, Counted);
+
+BOOST_AUTO_TEST_CASE(virtual_any_vector_growth_moves) {
+    initialize();
+
+    std::vector<virtual_any<std::any>> values;
+    values.emplace_back(Counted());
+    Counted::copies = 0;
+    values.reserve(values.capacity() + 1);
+
+    BOOST_TEST(Counted::copies == 0);
+    BOOST_TEST(std::any_cast<Counted>(&values[0].get()) != nullptr);
 }
 } // namespace BOOST_OPENMETHOD_GENSYM
 

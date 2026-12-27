@@ -209,7 +209,9 @@ class virtual_any {
     //! Moves the `any`, and sets `other`'s v-table pointer to null.
     //!
     //! @param other A `virtual_any`.
-    virtual_any(virtual_any&& other) : obj(std::move(other.obj)), vp(other.vp) {
+    virtual_any(virtual_any&& other) noexcept(
+        std::is_nothrow_move_constructible_v<Any>) :
+        obj(std::move(other.obj)), vp(other.vp) {
         using namespace detail;
 
         other.vp = box_vptr<use_indirect_vptrs>(null_vptr);
@@ -223,7 +225,8 @@ class virtual_any {
     //! Moves the `any`, and sets `other`'s v-table pointer to null.
     //!
     //! @param other A `virtual_any`.
-    auto operator=(virtual_any&& other) -> virtual_any& {
+    auto operator=(virtual_any&& other) noexcept(
+        std::is_nothrow_move_assignable_v<Any>) -> virtual_any& {
         using namespace detail;
 
         obj = std::move(other.obj);

@@ -16,6 +16,14 @@
 
 using namespace detail;
 
+// Moves are noexcept, so containers relocate by moving, not copying.
+static_assert(std::is_nothrow_move_constructible_v<unique_virtual_ptr<Animal>>);
+static_assert(std::is_nothrow_move_assignable_v<unique_virtual_ptr<Animal>>);
+static_assert(std::is_nothrow_constructible_v<
+    unique_virtual_ptr<Animal>, unique_virtual_ptr<Dog>&&>);
+static_assert(std::is_nothrow_assignable_v<
+    unique_virtual_ptr<Animal>&, unique_virtual_ptr<Dog>&&>);
+
 BOOST_AUTO_TEST_CASE_TEMPLATE(
     unique_virtual_ptr_value, Registry, test_policies) {
     init_test<Registry>();
