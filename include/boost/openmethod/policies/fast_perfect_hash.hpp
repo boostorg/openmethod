@@ -323,7 +323,7 @@ void fast_perfect_hash::fn<Registry>::initialize_aux(
         Registry::error_handler::error(error);
     }
 
-    abort();
+    abort(); // LCOV_EXCL_LINE
 }
 
 template<class Registry>
@@ -337,7 +337,7 @@ void fast_perfect_hash::fn<Registry>::check(std::size_t index, type_id type) {
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 }
 

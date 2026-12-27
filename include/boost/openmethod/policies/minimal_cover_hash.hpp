@@ -504,7 +504,7 @@ auto minimal_cover_hash<MaxBits>::fn<Registry>::initialize(
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 
     st().mask = mask;
@@ -541,7 +541,7 @@ void minimal_cover_hash<MaxBits>::fn<Registry>::check(
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 }
 

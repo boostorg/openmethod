@@ -139,7 +139,7 @@ class vptr_map : public vptr {
                         Registry::error_handler::error(error);
                     }
 
-                    abort();
+                    abort(); // LCOV_EXCL_LINE
                 }
             }
 

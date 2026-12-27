@@ -1179,7 +1179,7 @@ inline auto final_virtual_ptr(Arg&& obj) {
                 Registry::error_handler::error(error);
             }
 
-            abort();
+            abort(); // LCOV_EXCL_LINE
         }
     }
 
@@ -3227,7 +3227,8 @@ method<Id, ReturnType(Parameters...), Registry>::fn_not_implemented(
         Registry::error_handler::error(error);
     }
 
-    abort(); // in case user handler "forgets" to abort
+    // In case user handler "forgets" to abort.
+    abort(); // LCOV_EXCL_LINE
 }
 
 template<
@@ -3245,7 +3246,8 @@ method<Id, ReturnType(Parameters...), Registry>::fn_ambiguous(
         Registry::error_handler::error(error);
     }
 
-    abort(); // in case user handler "forgets" to abort
+    // In case user handler "forgets" to abort.
+    abort(); // LCOV_EXCL_LINE
 }
 
 template<

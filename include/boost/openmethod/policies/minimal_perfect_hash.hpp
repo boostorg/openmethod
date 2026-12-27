@@ -478,7 +478,7 @@ auto minimal_perfect_hash<Lambda, LoadPercent, MaxSeeds>::fn<Registry>::
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 
     st().bucket_shift = bucket_shift;
@@ -514,7 +514,7 @@ void minimal_perfect_hash<Lambda, LoadPercent, MaxSeeds>::fn<Registry>::check(
             Registry::error_handler::error(error);
         }
 
-        abort();
+        abort(); // LCOV_EXCL_LINE
     }
 }
 
