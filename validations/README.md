@@ -14,6 +14,7 @@ code before the fix, and fails, and one that models it after the fix.
 | [dispatch-table-construction](dispatch-table-construction) | `initialize()`: class hierarchy, dispatch tables, overrider selection, `next` | Quint, Lean |
 | [slot-allocation](slot-allocation) | `initialize()`: `assign_slots`, the v-table slot of each virtual parameter | Quint, Lean |
 | [cone-numbering](cone-numbering) | `initialize()`: how cones are stored, as ranges of a preorder or sorted lists, and `is_base_of` | Quint, Lean |
+| [mixed-registries](mixed-registries) | `initialize()` of two registries, one with a method whose parameter dispatches in the other: the slot, the entries, re-initialization | Quint, Lean |
 
 ## Tools
 
