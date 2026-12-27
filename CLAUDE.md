@@ -771,7 +771,7 @@ method template builds from that registry's rtti and stores in the parameter's r
   if it finds a record without the stamp (registered since) or fewer than the count (unregistered
   since). Without it, R rebuilt S's lattice from records S never saw and wrote entries S had not
   reserved, or hit the `BOOST_ASSERT` in `foreign_classes`; the Quint model in
-  `boost-openmethod-validations/mixed-registries` found both.
+  `validations/mixed-registries` found both.
   `parameter_registry_classes_changed` in `test_mixed_registries.cpp` covers the two cases.
 - Each module's copy of a method registers its own record. S groups them into one
   `foreign_parameter` with several `copies`, sharing a slot, by the key (`method_state`, method
