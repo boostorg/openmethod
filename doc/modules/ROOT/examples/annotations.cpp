@@ -52,7 +52,7 @@ struct Bulldog : Dog {
     using Dog::Dog;
 };
 
-BOOST_OPENMETHOD_CLASSES(Animal, Cat, Dog, Bulldog);
+BOOST_OPENMETHOD_REGISTER_CLASSES(^^animals, ^^Animal);
 
 [[=open_method]]
 void poke(std::ostream& os, virtual_ptr<Animal> animal) {
