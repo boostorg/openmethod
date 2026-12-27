@@ -30,15 +30,15 @@ struct Dog : Animal {};
 namespace app {
 
 [[=open_method]] void poke(virtual_ptr<Animal> animal, long i) {
-    method_of<^^animal>::fn(animal, i);
+    method_of<>::fn(animal, i);
 }
 
 [[=overrides("poke")]] void poke_(virtual_ptr<Dog> dog, int i) {
-    next<^^dog>(dog, i);
+    next(dog, i);
 }
 
 [[=open_method]] void poke(virtual_ptr<Animal> animal, int i) {
-    method_of<^^animal>::fn(animal, i);
+    method_of<>::fn(animal, i);
 }
 
 BOOST_OPENMETHOD_REGISTER(

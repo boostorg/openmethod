@@ -30,7 +30,7 @@ struct Dog : Animal {};
 namespace app {
 
 void poke_(virtual_ptr<Dog> dog) {
-    next<^^dog>(dog);
+    next(dog);
 }
 
 BOOST_OPENMETHOD_REGISTER(

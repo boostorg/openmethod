@@ -30,7 +30,7 @@ struct Dog : Animal {};
 namespace app {
 
 [[=open_method]] void poke(virtual_ptr<Animal> animal) {
-    method_of<^^animal>::fn(animal);
+    method_of<>::fn(animal);
 }
 
 [[=overrides("poke")]] void poke_(virtual_ptr<Dog>, int) {}

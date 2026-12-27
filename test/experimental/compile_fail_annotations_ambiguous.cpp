@@ -30,11 +30,11 @@ struct Dog : Animal {};
 namespace app {
 
 [[=open_method]] void poke(virtual_ptr<Animal> animal, long i) {
-    method_of<^^animal>::fn(animal, i);
+    method_of<>::fn(animal, i);
 }
 
 [[=open_method]] void poke(virtual_ptr<Animal> animal, double d) {
-    method_of<^^animal>::fn(animal, d);
+    method_of<>::fn(animal, d);
 }
 
 // int converts to long and to double: neither is better.

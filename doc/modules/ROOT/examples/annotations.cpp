@@ -54,12 +54,12 @@ struct Bulldog : Dog {
 
 [[=open_method]]
 void poke(std::ostream& os, virtual_ptr<Animal> animal) {
-    method_of<^^animal>::fn(os, animal);
+    method_of<>::fn(os, animal);
 }
 
 [[=open_method]]
 void meet(std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
-    method_of<^^a>::fn(os, a, b);
+    method_of<>::fn(os, a, b);
 }
 
 } // namespace animals
@@ -80,7 +80,7 @@ void bark(std::ostream& os, virtual_ptr<Dog> dog) {
 
 [[=overrides("poke")]]
 void bark_and_bite(std::ostream& os, virtual_ptr<Bulldog> dog) {
-    next<^^dog>(os, dog);
+    next(os, dog);
     os << " and bites back";
 }
 

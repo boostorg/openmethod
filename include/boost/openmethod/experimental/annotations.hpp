@@ -9,13 +9,21 @@
 // without it, this header declares nothing. In namespace `app`:
 //
 //     [[=open_method]] void poke(virtual_ptr<Animal> animal) {
-//         return method_of<^^animal>::fn(animal);
+//         return method_of<>::fn(animal);
 //     }
 //
 //     [[=overrides("poke")]]
-//     void poke_(virtual_ptr<Dog> dog) { next<^^dog>(dog); }
+//     void poke_(virtual_ptr<Dog> dog) { next(dog); }
 //
 //     BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
+//
+// `method_of<>` is the method declared by the function that contains it, and
+// `next` calls the next overrider after the function that contains it. A lambda
+// is a function too. To use them in one, get the function outside of it:
+//
+//     constexpr auto self = std::meta::access_context::current().scope();
+//
+// then pass it: `method_of<self>`, `next<self>(dog)`.
 //
 // `BOOST_OPENMETHOD_REGISTER_CLASSES` finds these methods.
 //
@@ -77,6 +85,17 @@ using function_method =
 consteval auto has_annotation(std::meta::info function, std::meta::info type)
     -> bool {
     return !annotations_of_with_type(function, type).empty();
+}
+
+consteval auto check_method(std::meta::info function) -> std::meta::info {
+    if (!is_function(function) ||
+        !has_annotation(function, ^^openmethod::detail::method_annotation)) {
+        throw std::meta::exception(
+            "method_of: not in a function annotated with `open_method`",
+            function);
+    }
+
+    return function;
 }
 
 // Overload resolution on the overrider's parameter types finds the method: a
@@ -313,10 +332,11 @@ consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
 
 } // namespace detail
 
-// `Parameter` is any parameter of the calling function: the function it belongs
-// to is the method. The name of the function would not do, if it is overloaded.
-template<std::meta::info Parameter>
-using method_of = detail::function_method<parent_of(Parameter)>;
+// `Function` is the function that declares the method: by default, the calling
+// function.
+template<
+    std::meta::info Function = std::meta::access_context::current().scope()>
+using method_of = detail::function_method<detail::check_method(Function)>;
 
 // Like every registrar, an object of this class must be static.
 template<std::meta::info Namespace>
@@ -324,13 +344,13 @@ struct register_overriders {
     typename [: detail::annotated_overrides(Namespace) :] registrars;
 };
 
-// `Parameter` is any parameter of the calling overrider.
-template<std::meta::info Parameter, typename... Args>
+// `Overrider` is, by default, the calling function.
+template<
+    std::meta::info Overrider = std::meta::access_context::current().scope(),
+    typename... Args>
 auto next(Args&&... args) -> decltype(auto) {
-    constexpr auto overrider = parent_of(Parameter);
-
-    return detail::function_method<detail::overridden_method<overrider>>::
-        template next<&[: overrider :]>(std::forward<Args>(args)...);
+    return detail::function_method<detail::overridden_method<Overrider>>::
+        template next<&[: Overrider :]>(std::forward<Args>(args)...);
 }
 
 } // namespace experimental
