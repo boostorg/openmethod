@@ -16,6 +16,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <sstream>
 #include <string>
 #include <type_traits>
 #include <typeinfo>
@@ -132,6 +135,63 @@ struct Planet {
 struct Earth : Planet {};
 struct Mars : Planet {};
 
+// Writes to `capture` when set, else to `std::cerr`.
+struct tee_stream {
+    std::ostringstream* capture = nullptr;
+};
+
+template<typename T>
+auto operator<<(tee_stream& os, const T& value) -> tee_stream& {
+    if (os.capture) {
+        *os.capture << value;
+    } else {
+        std::cerr << value;
+    }
+
+    return os;
+}
+
+inline auto operator<<(tee_stream& os, void (*value)()) -> tee_stream& {
+    return os << reinterpret_cast<const void*>(value);
+}
+
+struct tee_output : policies::output {
+    template<class Registry>
+    struct fn {
+        struct state {
+            tee_stream os;
+        };
+
+        static auto& stream() {
+            return Registry::template state<tee_output>().os;
+        }
+    };
+};
+
+// Runs `initialize<Registry>` with the trace on, and returns the trace.
+template<class Registry>
+auto traced_initialize() -> std::string {
+    std::ostringstream os;
+    auto& stream = Registry::output::stream();
+    stream.capture = &os;
+
+    try {
+        initialize<Registry>(trace(true));
+    } catch (...) {
+        stream.capture = nullptr;
+
+        throw;
+    }
+
+    stream.capture = nullptr;
+
+    return os.str();
+}
+
+auto contains(const std::string& text, const char* what) -> bool {
+    return text.find(what) != std::string::npos;
+}
+
 struct zoo_registry :
     default_registry::with<number_rtti<Animal>>::without<policies::type_hash> {
 };
@@ -139,7 +199,9 @@ struct zoo_registry :
 // Checked, because it holds methods with parameters in `zoo_registry`.
 struct garage_registry :
     default_registry::with<number_rtti<Vehicle>>::without<policies::type_hash>::
-        with<policies::runtime_checks, policies::throw_error_handler> {};
+        with<
+            policies::runtime_checks, policies::throw_error_handler,
+            tee_output> {};
 
 struct space_registry :
     default_registry::with<policies::throw_error_handler> {};
@@ -150,7 +212,7 @@ struct space_registry :
 struct arbiter_registry :
     default_registry::with<
         policies::vptr_map<>, policies::runtime_checks,
-        policies::throw_error_handler> {};
+        policies::throw_error_handler, tee_output> {};
 
 static_assert(!detail::same_registry<arbiter_registry, space_registry>::value);
 
@@ -324,6 +386,66 @@ BOOST_OPENMETHOD_OVERRIDE(paint, (const Shape&), std::string) {
 
 BOOST_OPENMETHOD_OVERRIDE(paint, (const Circle&), std::string) {
     return "circle";
+}
+
+// -----------------------------------------------------------------------------
+// Registries for the errors that a method's registry reports through the
+// registry of its parameter. They cannot be initialized, so they are apart
+// from the others; `unique` makes each a registry of its own.
+
+struct unique_category {
+    using category = unique_category;
+};
+
+template<int>
+struct unique : unique_category {
+    template<class Registry>
+    struct fn {};
+};
+
+struct Fruit {
+    virtual ~Fruit() {
+    }
+};
+
+struct Apple : Fruit {};
+
+struct fruit_registry :
+    default_registry::with<unique<1>, policies::throw_error_handler> {};
+
+struct peeler_registry :
+    default_registry::with<unique<2>, policies::throw_error_handler> {};
+
+// `Apple` is not registered.
+BOOST_OPENMETHOD_CLASSES(Fruit, fruit_registry);
+
+BOOST_OPENMETHOD(
+    peel, (virtual_<const Fruit&, fruit_registry>), void, peeler_registry);
+
+BOOST_OPENMETHOD_OVERRIDE(peel, (const Apple&), void) {
+}
+
+struct Tool {
+    virtual ~Tool() {
+    }
+};
+
+struct Hammer : Tool {};
+
+struct tool_registry :
+    default_registry::with<unique<3>, policies::throw_error_handler> {};
+
+struct workshop_registry :
+    default_registry::with<unique<4>, policies::throw_error_handler> {};
+
+// `Hammer` is registered without its base.
+BOOST_OPENMETHOD_CLASSES(Tool, tool_registry);
+BOOST_OPENMETHOD_CLASSES(Hammer, tool_registry);
+
+BOOST_OPENMETHOD(
+    use, (virtual_<const Tool&, tool_registry>), void, workshop_registry);
+
+BOOST_OPENMETHOD_OVERRIDE(use, (const Hammer&), void) {
 }
 
 void initialize_all() {
@@ -540,4 +662,81 @@ BOOST_AUTO_TEST_CASE(copies_share_the_slot) {
     zoo_registry::state().foreign_parameters.remove(param);
     garage_registry::state().methods.remove(copy);
     initialize_all();
+}
+
+// The classes of a foreign parameter are named by the parameter's registry,
+// and the method by its own.
+BOOST_AUTO_TEST_CASE(trace_names_foreign_classes) {
+    initialize<shape_registry>();
+    initialize<zoo_registry>();
+    initialize<space_registry>();
+
+    // `zoo_registry` names its classes; `garage_registry` cannot: both number
+    // their classes from 1.
+    auto garage = traced_initialize<garage_registry>();
+    BOOST_TEST(contains(garage, "Foreign parameters:"));
+    BOOST_TEST(contains(garage, "horn"));
+    BOOST_TEST(contains(garage, "class Animal"));
+    BOOST_TEST(contains(garage, "dispatches in another registry"));
+    BOOST_TEST(contains(garage, "Entries in the v-tables of other registries"));
+
+    auto arbiter = traced_initialize<arbiter_registry>();
+    BOOST_TEST(contains(arbiter, "class Vehicle"));
+    BOOST_TEST(contains(arbiter, "class Animal"));
+    BOOST_TEST(contains(arbiter, "dispatches in another registry"));
+    BOOST_TEST(
+        contains(arbiter, "Entries in the v-tables of other registries"));
+
+    Car car;
+    BOOST_TEST(horn(car) == "beep");
+}
+
+// An overrider for a class that the parameter's registry does not know: the
+// error comes from the handler of the parameter's registry, with its type id.
+BOOST_AUTO_TEST_CASE(foreign_overrider_class_not_registered) {
+    initialize<fruit_registry>();
+
+    try {
+        initialize<peeler_registry>();
+        BOOST_TEST_FAIL("missing_class expected");
+    } catch (const missing_class& error) {
+        BOOST_TEST(
+            (fruit_registry::rtti::type_index(error.type) ==
+                fruit_registry::rtti::type_index(
+                    fruit_registry::rtti::static_type<Apple>())));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(foreign_overrider_class_without_its_base) {
+    initialize<tool_registry>();
+
+    try {
+        initialize<workshop_registry>();
+        BOOST_TEST_FAIL("missing_base expected");
+    } catch (const missing_base& error) {
+        BOOST_TEST(
+            (tool_registry::rtti::type_index(error.base) ==
+                tool_registry::rtti::type_index(
+                    tool_registry::rtti::static_type<Tool>())));
+        BOOST_TEST(
+            (tool_registry::rtti::type_index(error.derived) ==
+                tool_registry::rtti::type_index(
+                    tool_registry::rtti::static_type<Hammer>())));
+    }
+}
+
+// What an rtti policy may write through the type-erased stream.
+BOOST_AUTO_TEST_CASE(erased_ostream_values) {
+    std::string text;
+    detail::erased_ostream os{
+        [](void* context, std::string_view chunk) {
+            static_cast<std::string*>(context)->append(chunk);
+        },
+        &text
+    };
+
+    os << "id " << std::size_t(42) << " at "
+       << reinterpret_cast<const void*>(std::uintptr_t(0x2a));
+
+    BOOST_TEST(text == "id 42 at 2a");
 }
