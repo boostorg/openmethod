@@ -575,8 +575,12 @@ struct my_registry;
 
 struct my_registry
     : boost::openmethod::default_registry::with<
-          boost::openmethod::policies::vptr_map<>> {};
+          boost::openmethod::policies::vptr_map<>>::without<
+          boost::openmethod::policies::type_hash> {};
 ```
+
+`vptr_map` never calls the `type_hash` policy, so a registry that uses it drops the hash; keeping
+it only costs a search for a hash factor at `initialize()`.
 
 A registry the library provides needs no declaration at all - `default_registry`,
 `indirect_registry` and the five stock policies are complete as soon as

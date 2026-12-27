@@ -42,8 +42,12 @@ struct my_registry;
 
 struct my_registry
     : boost::openmethod::default_registry::with<
-          boost::openmethod::policies::vptr_map<>> {};
+          boost::openmethod::policies::vptr_map<>>::without<
+          boost::openmethod::policies::type_hash> {};
 ----
+
+cpp:vptr_map[] finds the v-table pointers by itself, so the registry drops the
+`type_hash` policy, which nothing would use.
 
 The definition must precede the first construct that instantiates the registry:
 a `BOOST_OPENMETHOD` macro, a `use_classes`, a `method` or a `virtual_ptr`. The
