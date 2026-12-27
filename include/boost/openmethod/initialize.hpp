@@ -1618,7 +1618,7 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                         error_handler::error(error);
                     }
 
-                    abort();
+                    abort(); // LCOV_EXCL_LINE
                 }
             }
         }
@@ -1752,7 +1752,7 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                             error_handler::error(error);
                         }
 
-                        abort();
+                        abort(); // LCOV_EXCL_LINE
                     }
 
                     vp.push_back(class_);
@@ -1891,7 +1891,7 @@ void registry<Policies...>::compiler<Options...>::augment_foreign_parameters() {
                 error_handler::error(error);
             }
 
-            abort();
+            abort(); // LCOV_EXCL_LINE
         }
 
         return iter->second;

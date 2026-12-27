@@ -380,7 +380,7 @@ template<class Registry>
         Registry::error_handler::error(error);
     }
 
-    abort();
+    abort(); // LCOV_EXCL_LINE
 }
 
 template<class Registry>
@@ -392,7 +392,7 @@ template<class Registry>
         Registry::error_handler::error(error);
     }
 
-    abort();
+    abort(); // LCOV_EXCL_LINE
 }
 
 template<class Base, class Derived>
@@ -3252,7 +3252,7 @@ void method<Id, ReturnType(Parameters...), Registry>::check_foreign_parameters()
                 Registry::error_handler::error(error);
             }
 
-            abort();
+            abort(); // LCOV_EXCL_LINE
         }
     }
 }
