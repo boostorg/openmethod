@@ -5,11 +5,11 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
-// Run against openmethod 5f24896
-// (fix: unreferenced trace parameter under MSVC 14.2).
+// Run against openmethod 8d89571
+// (allow virtual parameters with foreign registries).
 //
-// The commit is in PR #126 (refs/pull/126/head), which was squashed when it was
-// merged: it is not in the history of develop.
+// The commit is PR #126, squashed. The fix is 7ef422f in the PR
+// (refs/pull/126/head), which is not in the history of develop.
 //
 // A model of mixed registries: a method of one registry, R, with a virtual
 // parameter that dispatches in another, S (include/boost/openmethod/
@@ -35,17 +35,20 @@
 //
 // MODE selects how R reads S's class records:
 //
-//   0  as the C++ does: the records whose static_vptr is set
+//   0  as the C++ did before 7ef422f: the records whose static_vptr is set
 //   1  the records S stamped with its generation when it was initialized
 //   2  as 1, and R refuses to go on unless it finds as many as S stamped
+//   3  as the C++ does since 7ef422f: all the records, and R refuses to go on
+//      if one lacks S's stamp or if there are not as many as S stamped
 //
 // CONTRACT selects what is required of the class registrations (see
 // contractOk). --main selects a combination: asis (0, no contract),
 // asis_induced (0, contract 1), asis_strict (0, contract 2), asis_cone
 // (0, contract 3), stamped (1, contract 1), counted (2, contract 1),
-// counted_cone (2, contract 3).
+// counted_cone (2, contract 3), fixed (3, no contract), fixed_cone
+// (3, contract 3).
 //
-//   quint run mixed.qnt --main=counted --max-steps=12 --max-samples=100000 \
+//   quint run mixed.qnt --main=fixed --max-steps=12 --max-samples=100000 \
 //       --invariant=allInvariants --backend=rust
 //
 // Bounds: N classes in S (base ids lower than derived ones), <= 2 parameters
@@ -69,7 +72,7 @@ module mixed {
 
   // A class_info of S. `mod` tells the static_vptrs apart: records of one
   // class share one (`mod` equal: one symbol across modules) or not (hidden
-  // visibility, Windows). `stamp` is used by modes 1 and 2 only.
+  // visibility, Windows). `stamp` is not used by mode 0.
   type ClassRec = { cls: int, bases: Set[int], mod: int, stamp: int }
 
   // A use_classes<...>: one record per class listed, whose bases are those
@@ -285,7 +288,13 @@ module mixed {
   // foreign_classes: the records of S that R reads.
   val visible: List[ClassRec] =
     if (MODE == 0) records.select(rec => s.vptr.keys().contains((rec.cls, rec.mod)))
+    else if (MODE == 3) records
     else records.select(rec => rec.stamp == s.gen)
+
+  // foreign_classes_changed (MODE 3): a record without S's stamp, or not as
+  // many records as S read.
+  val classesChanged: bool =
+    records.foldl(false, (f, rec) => f or rec.stamp != s.gen) or records.length() != s.count
 
   val rClasses: Set[int] = classesOf(visible)
   val rCone: int -> Set[int] = conesOf(visible)
@@ -325,7 +334,8 @@ module mixed {
     if (not(contractOk)) all {
       r' = r, s' = s, infos' = infos, bad' = bad,
       prog' = prog, regs' = regs, ovs' = ovs,
-    } else if (staleInfos or (MODE == 2 and visible.length() != s.count)) all {
+    } else if (staleInfos or (MODE == 2 and visible.length() != s.count) or
+               (MODE == 3 and classesChanged)) all {
       r' = { ...r, init: false },
       s' = s, infos' = infos, bad' = bad,
       prog' = prog, regs' = regs, ovs' = ovs,
@@ -516,6 +526,14 @@ module asis_cone {
 
 module counted_cone {
   import mixed(MODE = 2, CONTRACT = 3).*
+}
+
+module fixed {
+  import mixed(MODE = 3, CONTRACT = 0).*
+}
+
+module fixed_cone {
+  import mixed(MODE = 3, CONTRACT = 3).*
 }
 
 module stamped {

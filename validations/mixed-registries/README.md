@@ -4,10 +4,14 @@ A method of one registry, `R`, may have a virtual parameter that dispatches
 in another, `S`. `mixed.qnt` models how the two cooperate, in
 `include/boost/openmethod/initialize.hpp` and `core.hpp`.
 
-Run against openmethod `5f24896` (*fix: unreferenced trace parameter under MSVC
-14.2*), a commit of PR #126. The PR was squashed when it was merged, so the
-commit is not in the history of `develop`: get it with
+Run against openmethod `8d89571` (*allow virtual parameters with foreign
+registries*), which is PR #126, squashed. Two commits of the PR are named below:
+`7ef422f` (*fix: a method's registry read class records its parameter's registry
+never saw*) fixes what the model found in its parent, `5f24896`; see *Findings*.
+They are not in the history of `develop`: get them with
 `git fetch https://github.com/boostorg/openmethod refs/pull/126/head`.
+The previous version of this directory models the code before
+the fix. `--main=asis` and its variants still do.
 
 - `S`'s `initialize()` maps the parameter's class, allocates its slot in the
   cone of that class, leaves the entries empty, and publishes the slot and
@@ -53,9 +57,12 @@ Two parameters select what is modelled, and `--main` selects a combination.
 
 `MODE` is how `R` reads `S`'s class records:
 
-- 0, as the C++ does: the records whose `static_vptr` is set;
+- 0, as the C++ did before `7ef422f`: the records whose `static_vptr` is set;
 - 1, the records `S` stamped with its generation when it was initialized;
-- 2, the same, and `R` refuses to go on unless it finds as many as `S` stamped.
+- 2, the same, and `R` refuses to go on unless it finds as many as `S` stamped;
+- 3, as the C++ does since the fix (`7ef422f`): all the records, and `R`
+  refuses to go on (`parameter_registry_not_initialized`) if one lacks `S`'s
+  stamp or if there are not as many as `S` stamped.
 
 `CONTRACT` is the rule of `use_classes`, "a class and its direct bases must be
 listed together", required of the registrations present whenever a registry
@@ -77,11 +84,13 @@ is initialized:
 | `asis_strict` | 0 | 2 |
 | `asis_cone` | 0 | 3 |
 | `counted_cone` | 2 | 3 |
+| `fixed` | 3 | 0 |
+| `fixed_cone` | 3 | 3 |
 | `stamped` | 1 | 1 |
 | `counted` | 2 | 1 |
 
 ```bash
-quint run mixed.qnt --main=counted --max-steps=12 --max-samples=100000 \
+quint run mixed.qnt --main=fixed --max-steps=12 --max-samples=100000 \
     --invariant=allInvariants --backend=rust
 ```
 
@@ -148,7 +157,7 @@ Mutants of the `counted` mode, each caught within 5,000 samples:
 So the whole question is whether `R` rebuilds the lattice `S` built. That is
 what the Quint model samples, over the histories.
 
-## Findings on 5f24896
+## Findings on 5f24896, fixed in 7ef422f
 
 `R` reads `S`'s class list as it is when `R` is initialized, not as it was
 when `S` was. The generation tells `R` that `S` has not been initialized
@@ -195,7 +204,11 @@ does not forbid registering it later. With `3 : 2 : 1 : 0` and parameters on
 module that later registers `(0, 1, 2, 3)` makes `R` read a record of `2`
 whose base `1` it does not have.
 
-The `counted` mode is a possible way to report these: `S` stamps the
+These are fixed in `7ef422f` (`foreign_classes_changed`), which is mode 3:
+`fixed`, with no contract assumed, holds every invariant on 3 million samples,
+`fixed_cone` on 300,000, and `fixed` holds on every seed in the table above.
+
+The `counted` mode is another possible way to report these: `S` stamps the
 records it read with its generation and remembers how many there were; `R`
 reads the stamped records only, and reports that `S` must be initialized
 again if their number has changed. The model finds nothing against it.
