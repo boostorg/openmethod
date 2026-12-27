@@ -278,7 +278,8 @@ struct reflected_scan {
     std::vector<std::meta::info> namespaces;
     std::vector<std::meta::info> listed;
     // The specializations of the method template that the scanned scopes
-    // name, in a `using` declaration or as the type of a registrar object.
+    // name, in a `using` declaration, as the type of a registrar object, or by
+    // annotating a function.
     std::vector<std::meta::info> methods;
     // The complete classes the scanned scopes declare, that have at least one
     // base class. Each appears once, without a search: the scan walks a scope
@@ -314,6 +315,21 @@ consteval auto specialization_named_by_variable(
     return std::meta::info();
 }
 
+// How the scan finds methods declared as annotated functions, which is
+// experimental: experimental/annotations.hpp defines the two incomplete types
+// below. Without it, `method_annotation` is incomplete, and the scan does not
+// look at functions: there are thousands of them in the global namespace.
+//
+// The type of the annotation that marks a function as a method.
+struct method_annotation;
+
+// `type` is the specialization of the method template for the function.
+template<std::meta::info Function>
+struct annotated_method;
+
+template<std::meta::info Function>
+using annotated_method_type = typename annotated_method<Function>::type;
+
 // True if `type`, a complete class, has at least one base class.
 consteval auto has_bases(std::meta::info type) -> bool {
     return !std::meta::bases_of(type, std::meta::access_context::unchecked())
@@ -337,6 +353,9 @@ consteval auto has_bases(std::meta::info type) -> bool {
 // dispatching on it, or by sitting in the base list of a class the scan finds.
 consteval void scan_scope(
     std::meta::info scope, std::meta::info Template, reflected_scan& scan) {
+    auto look_at_functions = std::meta::is_namespace(scope) &&
+        std::meta::is_complete_type(^^method_annotation);
+
     // A named local, for the reason given in `mark_repeated`.
     auto members =
         std::meta::members_of(scope, std::meta::access_context::unchecked());
@@ -399,6 +418,19 @@ consteval void scan_scope(
             if (specialization != std::meta::info()) {
                 push_unique(scan.methods, specialization);
             }
+
+            continue;
+        }
+
+        if (look_at_functions && std::meta::is_function(member) &&
+            !std::meta::annotations_of_with_type(member, ^^method_annotation)
+                 .empty()) {
+            std::vector<std::meta::info> arguments;
+            arguments.push_back(std::meta::reflect_constant(member));
+            push_unique(
+                scan.methods,
+                std::meta::dealias(
+                    std::meta::substitute(^^annotated_method_type, arguments)));
         }
     }
 }

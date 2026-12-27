@@ -52,8 +52,6 @@ struct Bulldog : Dog {
     using Dog::Dog;
 };
 
-BOOST_OPENMETHOD_REGISTER_CLASSES(^^animals, ^^Animal);
-
 [[=open_method]]
 void poke(std::ostream& os, virtual_ptr<Animal> animal) {
     method_of<^^animal>::fn(os, animal);
@@ -109,6 +107,8 @@ void run_away(std::ostream& os, virtual_ptr<Cat> cat, virtual_ptr<Dog> dog) {
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 
 } // namespace app
+
+BOOST_OPENMETHOD_REGISTER_CLASSES();
 
 auto main() -> int {
     boost::openmethod::initialize();

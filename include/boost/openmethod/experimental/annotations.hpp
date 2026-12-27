@@ -17,12 +17,14 @@
 //
 //     BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 //
+// `BOOST_OPENMETHOD_REGISTER_CLASSES` finds these methods.
+//
 // `overrides` takes the name of the method, because an overloaded function
 // cannot be reflected. The method is looked up like the function in a call
 // `poke(dog)`, made where the overrider is declared: in the namespaces that
-// enclose the overrider, innermost first, and in those associated with the types
-// of its parameters (ADL). `overrides(^^ns, "poke")` looks in namespace `ns`
-// only. The parameters of the overrider then select the overload.
+// enclose the overrider, innermost first, and in those associated with the
+// types of its parameters (ADL). `overrides(^^ns, "poke")` looks in namespace
+// `ns` only. The parameters of the overrider then select the overload.
 //
 // The lookup sees methods only: other functions, and using-declarations and
 // using-directives, are ignored. So is namespace `std`, in ADL.
@@ -41,10 +43,14 @@
 #include <utility>
 #include <vector>
 
-namespace boost::openmethod::experimental {
+namespace boost::openmethod {
 
-struct open_method_t {};
-inline constexpr open_method_t open_method{};
+// For the scan of `register_classes`.
+struct detail::method_annotation {};
+
+namespace experimental {
+
+inline constexpr openmethod::detail::method_annotation open_method{};
 
 struct overrides {
     std::meta::info scope; // null: look the name up
@@ -107,7 +113,7 @@ consteval void append_methods(
          members_of(scope, std::meta::access_context::unchecked())) {
         if (is_function(member) && has_identifier(member) &&
             identifier_of(member) == name &&
-            has_annotation(member, ^^open_method_t)) {
+            has_annotation(member, ^^openmethod::detail::method_annotation)) {
             methods.push_back(member);
         }
     }
@@ -327,7 +333,14 @@ auto next(Args&&... args) -> decltype(auto) {
         template next<&[: overrider :]>(std::forward<Args>(args)...);
 }
 
-} // namespace boost::openmethod::experimental
+} // namespace experimental
+
+template<std::meta::info Function>
+struct detail::annotated_method {
+    using type = experimental::detail::function_method<Function>;
+};
+
+} // namespace boost::openmethod
 
 #endif
 

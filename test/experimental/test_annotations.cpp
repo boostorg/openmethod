@@ -196,6 +196,58 @@ BOOST_AUTO_TEST_CASE(recursive_method) {
 
 } // namespace ast
 
+// `register_classes` finds annotated methods, and registers the classes they
+// dispatch on, with those that derive from them.
+namespace scan {
+
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+struct Plant {
+    virtual ~Plant() = default;
+};
+
+struct Rose : Plant {};
+
+struct Mineral {
+    virtual ~Mineral() = default;
+};
+
+struct Quartz : Mineral {};
+
+[[=open_method]]
+std::string find(int, virtual_ptr<Animal> animal, virtual_ptr<Plant> plant) {
+    return method_of<^^animal>::fn(0, animal, plant);
+}
+
+[[=overrides("find")]]
+std::string find_(int, virtual_ptr<Dog>, virtual_ptr<Rose>) {
+    return "sniff";
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^scan>);
+BOOST_OPENMETHOD_REGISTER_CLASSES(^^scan);
+
+BOOST_AUTO_TEST_CASE(scan_finds_annotated_methods) {
+    using registry = boost::openmethod::default_registry;
+
+    boost::openmethod::initialize();
+
+    Dog dog;
+    Rose rose;
+
+    BOOST_TEST(find(0, dog, rose) == "sniff");
+    BOOST_TEST(registry::static_vptr<Animal> != nullptr);
+    BOOST_TEST(registry::static_vptr<Plant> != nullptr);
+    BOOST_TEST(registry::static_vptr<Mineral> == nullptr);
+    BOOST_TEST(registry::static_vptr<Quartz> == nullptr);
+}
+
+} // namespace scan
+
 // Looking up the method.
 namespace lookup {
 
