@@ -120,6 +120,10 @@ introduced by a sentence saying when to prefer it. After changing an example, ru
 label, and `dev/ce_troubleshooting.py --check` to compile them all on Compiler Explorer. Nothing checks that the page lists every message: a removed error leaves
 a stale entry, and an added one is simply missing.
 
+The headers in `experimental/` are exempt for as long as the feature is not in the documentation:
+their errors need compile-fail tests, in `test/experimental/`, but no entry on the page. Write the
+entries when the feature gets its documentation.
+
 The tested sources behind the reference's `include:` markers live in
 `doc/modules/ROOT/examples/snippets/`, inside Antora's `examples` family, so that pages can include
 them too (`include::example$snippets/...`). Antora ignores any directory of a module that is not
@@ -924,7 +928,9 @@ registries*.
   - `detail/` - Internal implementation details
   - `policies/` - Policy implementations
   - `interop/` - Interoperability with other systems
-- `test/` - Unit tests and compile-fail tests
+  - `experimental/` - Features that may change or go away in any release, in namespace
+    `boost::openmethod::experimental`; not in the documentation
+- `test/` - Unit tests and compile-fail tests; those of `experimental/` are in `test/experimental/`
 - `doc/modules/ROOT/examples/` - Example programs
 - `doc/modules/ROOT/pages/` - AsciiDoc documentation
 

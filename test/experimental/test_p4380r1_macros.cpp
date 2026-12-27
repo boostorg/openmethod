@@ -1,23 +1,36 @@
-#include "token_macros.hpp"
+// Copyright (c) 2017-2026 Jean-Louis Leroy
+// Distributed under the Boost Software License, Version 1.0.
+// See accompanying file LICENSE_1_0.txt
+// or copy at http://www.boost.org/LICENSE_1_0.txt)
+
+// Tests for the token sequence macros of P4380R1. Without a compiler that
+// implements them there is nothing to test, and the whole file reduces to one
+// test case that says so.
+
+#include <boost/openmethod.hpp>
+#include <boost/openmethod/experimental/p4380r1_macros.hpp>
 #include <boost/openmethod/initialize.hpp>
 #include <boost/openmethod/interop/std_unique_ptr.hpp>
 
-#include <cstdio>
+#define BOOST_TEST_MODULE p4380r1_macros
+#include <boost/test/unit_test.hpp>
+
+#if !BOOST_OPENMETHOD_HAS_REFLECTION || !defined(__cpp_token_macros)
+
+BOOST_AUTO_TEST_CASE(token_macros_not_supported) {
+    BOOST_TEST_MESSAGE("compiler does not support token sequence macros");
+}
+
+#else
+
 #include <map>
 #include <memory>
 #include <string>
 
-using boost::openmethod::declare_method;
-using boost::openmethod::override_method;
 using boost::openmethod::virtual_;
 using boost::openmethod::virtual_ptr;
-
-int failures = 0;
-
-#define CHECK(...)                                                             \
-    ((__VA_ARGS__) ? void()                                                    \
-                   : (++failures,                                              \
-                      void(std::printf("%d: %s\n", __LINE__, #__VA_ARGS__))))
+using boost::openmethod::experimental::declare_method;
+using boost::openmethod::experimental::override_method;
 
 struct Animal { virtual ~Animal() = default; };
 struct Cat : Animal {};
@@ -117,34 +130,33 @@ override_method!{ auto nudge(virtual_ptr<Dog>, const std::string& s) -> std::str
 override_method!{ auto nudge(virtual_ptr<Rose>) -> std::string { return "rose"; } };
 override_method!{ auto nudge(virtual_ptr<Dog>, virtual_ptr<Rose>) -> std::string { return "dog and rose"; } };
 
-int main() {
+BOOST_AUTO_TEST_CASE(token_macros) {
     boost::openmethod::initialize();
     boost::openmethod::initialize<other_registry>();
 
     Animal animal; Cat cat; Dog dog; Bulldog bulldog; app::Square square;
-    CHECK(poke(dog, "a ") == "a bark.");
-    CHECK(poke(bulldog, "") == "bark. bite");
-    CHECK(poke(dog, cat) == "chase");
-    CHECK(poke(bulldog, cat) == "chase");
-    CHECK(poke(cat, dog) == "ignore");
-    CHECK(info(dog) == std::map<int, int>{{1, 2}});
-    CHECK(adopt(boost::openmethod::make_unique_virtual<Bulldog>()));
-    CHECK(classic(dog) == 1);
-    CHECK(classic(bulldog) == 11);
-    CHECK(modern(bulldog) == 2);
-    CHECK(sides(square) == 4);
-    CHECK(methods::legs(bulldog) == 4);
-    CHECK(other(virtual_ptr<Animal, other_registry>(dog)) == 7);
+    BOOST_TEST(poke(dog, "a ") == "a bark.");
+    BOOST_TEST(poke(bulldog, "") == "bark. bite");
+    BOOST_TEST(poke(dog, cat) == "chase");
+    BOOST_TEST(poke(bulldog, cat) == "chase");
+    BOOST_TEST(poke(cat, dog) == "ignore");
+    BOOST_TEST((info(dog) == std::map<int, int>{{1, 2}}));
+    BOOST_TEST(adopt(boost::openmethod::make_unique_virtual<Bulldog>()));
+    BOOST_TEST(classic(dog) == 1);
+    BOOST_TEST(classic(bulldog) == 11);
+    BOOST_TEST(modern(bulldog) == 2);
+    BOOST_TEST(sides(square) == 4);
+    BOOST_TEST(methods::legs(bulldog) == 4);
+    BOOST_TEST((other(virtual_ptr<Animal, other_registry>(dog)) == 7));
     {
         Rose rose;
         Animal& a = dog;
         Plant& p = rose;
-        CHECK(nudge(a, 1) == "dog 1");
-        CHECK(nudge(a, std::string("x")) == "dog x");
-        CHECK(nudge(p) == "rose");
-        CHECK(nudge(a, p) == "dog and rose");
+        BOOST_TEST(nudge(a, 1) == "dog 1");
+        BOOST_TEST(nudge(a, std::string("x")) == "dog x");
+        BOOST_TEST(nudge(p) == "rose");
+        BOOST_TEST(nudge(a, p) == "dog and rose");
     }
-    std::printf("%d failures\n", failures);
-
-    return failures;
 }
+
+#endif

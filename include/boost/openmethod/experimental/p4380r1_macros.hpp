@@ -3,9 +3,12 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// PROTOTYPE. BOOST_OPENMETHOD and BOOST_OPENMETHOD_OVERRIDE as token sequence
-// macros (P4380R1). Compiles only with the clang fork that Compiler Explorer
-// calls "barry prototypes"; `__macro` is that paper's placeholder keyword.
+// EXPERIMENTAL: this may change, or go away, in any release.
+//
+// BOOST_OPENMETHOD and BOOST_OPENMETHOD_OVERRIDE as token sequence macros, as
+// proposed for C++29 in P4380R1. Only the clang fork that Compiler Explorer
+// calls "barry prototypes" implements them; with any other compiler, this header
+// declares nothing. `__macro` is the paper's placeholder keyword.
 //
 //     declare_method!(auto poke(virtual_ptr<Animal>) -> void);
 //     declare_method!(auto poke(virtual_ptr<Animal, R>) -> void; R);
@@ -18,16 +21,18 @@
 // does. The names injected are those the preprocessor macros generate, so
 // methods and overriders written either way work together.
 
-#ifndef BOOST_OPENMETHOD_TOKEN_MACROS_HPP
-#define BOOST_OPENMETHOD_TOKEN_MACROS_HPP
+#ifndef BOOST_OPENMETHOD_EXPERIMENTAL_P4380R1_MACROS_HPP
+#define BOOST_OPENMETHOD_EXPERIMENTAL_P4380R1_MACROS_HPP
 
 #include <boost/openmethod/core.hpp>
 #include <boost/openmethod/macros.hpp>
 
+#if BOOST_OPENMETHOD_HAS_REFLECTION && defined(__cpp_token_macros)
+
 #include <meta>
 #include <vector>
 
-namespace boost::openmethod {
+namespace boost::openmethod::experimental {
 
 namespace detail::tokens {
 
@@ -237,8 +242,9 @@ namespace detail {
 
 template<class Method, class... A>
 concept callable_ignoring_registry = requires {
-    Method::fn(std::declval<typename rebind_parameter_registry<
-                   typename method_parts<Method>::registry, A>::type>()...);
+    Method::fn(std::declval<typename openmethod::detail::rebind_parameter_registry<
+                   typename openmethod::detail::method_parts<Method>::registry,
+                   A>::type>()...);
 };
 
 } // namespace detail
@@ -294,7 +300,8 @@ __macro declare_method(std::meta::token_sequence declaration) {
         // not the guide above, differs from the method in nothing but a
         // registry, which `explain_overrider_mismatch` then reports.
         template<typename... A>
-            requires ::boost::openmethod::detail::callable_ignoring_registry<
+            requires ::boost::openmethod::experimental::detail::
+                callable_ignoring_registry<
                 \(type), A...>
         auto \(sig.generated("_guide_any_registry"))(A&&...) -> \(type);
 
@@ -395,6 +402,8 @@ __macro override_method(std::meta::token_sequence definition) {
     };
 }
 
-} // namespace boost::openmethod
+} // namespace boost::openmethod::experimental
+
+#endif
 
 #endif
