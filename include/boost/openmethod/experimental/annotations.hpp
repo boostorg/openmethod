@@ -53,6 +53,9 @@
 // types of its parameters (ADL). `overrider(^^ns, "poke")` looks in namespace
 // `ns` only. The parameters of the overrider then select the overload.
 //
+// An overrider cannot have the same name as the method: overload resolution
+// could select it in a call `poke(dog)`, and there would be no dispatch.
+//
 // The lookup sees methods only: other functions, and using-declarations and
 // using-directives, are ignored. So is namespace `std`, in ADL.
 //
@@ -312,11 +315,20 @@ consteval auto locate_method(std::meta::info function) -> std::meta::info {
             function);
     }
 
+    auto target = extract<overrider>(found[0]);
+
+    if (has_identifier(function) && identifier_of(function) == target.name) {
+        throw std::meta::exception(
+            "overrider: the overrider has the same name as the method, and may "
+            "be called instead of it",
+            function);
+    }
+
     auto arguments = parameter_types(function);
     std::vector<std::meta::info> candidates;
     bool viable = false;
 
-    for (auto method : find_methods(function, extract<overrider>(found[0]))) {
+    for (auto method : find_methods(function, target)) {
         std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
         args.append_range(parameter_types(method));
         candidates.push_back(substitute(^^candidate, args));
