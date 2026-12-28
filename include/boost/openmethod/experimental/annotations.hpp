@@ -15,7 +15,7 @@
 //     [[=overrides("poke")]]
 //     void poke_(virtual_ptr<Dog> dog) { next(dog); }
 //
-//     BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
+//     static footer<> registrar; // at the end of the file
 //
 // `method_of<>` is the method declared by the function that contains it, and
 // `next` calls the next overrider after the function that contains it. A lambda
@@ -29,7 +29,16 @@
 // it, as a method must if its parameters use several registries, pass it to the
 // annotation: `[[=open_method(^^my_registry)]]`.
 //
-// `BOOST_OPENMETHOD_REGISTER_CLASSES` finds these methods.
+// `footer` registers the overriders and the classes it finds in the global
+// namespace, or in the namespaces passed to it, and in the namespaces nested in
+// them. Its arguments are those of `register_classes`: namespaces, classes,
+// registries. `footer<^^zoo>`, where `zoo` is a registry, registers only the
+// overriders of the methods in `zoo`, and their classes. If no registry is
+// specified, those of all the methods found are used.
+// `BOOST_OPENMETHOD_FOOTER(...)` declares a static `footer<...>`.
+//
+// `BOOST_OPENMETHOD_REGISTER_CLASSES` finds annotated methods too, and
+// registers only the classes.
 //
 // `overrides` takes the name of the method, because an overloaded function
 // cannot be reflected. The method is looked up like the function in a call
@@ -41,12 +50,14 @@
 // The lookup sees methods only: other functions, and using-declarations and
 // using-directives, are ignored. So is namespace `std`, in ADL.
 //
-// `register_overriders` registers the overriders declared above it.
+// `register_overriders<^^app>` registers only the overriders, and does not look
+// in nested namespaces. Put any of these after the declarations it must find.
 
 #ifndef BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
 #define BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
 
 #include <boost/openmethod/core.hpp>
+#include <boost/openmethod/macros.hpp>
 
 #if BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -339,20 +350,36 @@ template<std::meta::info Overrider>
 using annotated_override = typename function_method<
     overridden_method<Overrider>>::template override<&[: Overrider :]>;
 
-consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
-    std::vector<std::meta::info> registrars;
+// If `registries` is not empty, append only the overriders of the methods in
+// these registries.
+consteval void append_overrides(
+    std::vector<std::meta::info>& registrars, std::meta::info scope,
+    bool recursive, const std::vector<std::meta::info>& registries) {
+    auto members = members_of(scope, std::meta::access_context::unchecked());
 
-    for (auto member :
-         members_of(scope, std::meta::access_context::unchecked())) {
+    for (auto member : members) {
+        if (recursive && is_namespace(member) && !is_namespace_alias(member) &&
+            !openmethod::detail::is_excluded_namespace(member)) {
+            append_overrides(registrars, member, true, registries);
+        }
+
         if (!is_function(member) || !has_annotation(member, ^^overrides)) {
             continue;
         }
 
         auto argument = std::meta::reflect_constant(member);
 
+        auto method = locate_method(member);
+
+        // A method's third template argument is its registry.
+        if (!registries.empty() &&
+            !openmethod::detail::contains(
+                registries, template_arguments_of(method_type(method))[2])) {
+            continue;
+        }
+
         if (extract<std::meta::info>(
-                substitute(^^overridden_method, {argument})) !=
-            locate_method(member)) {
+                substitute(^^overridden_method, {argument})) != method) {
             throw std::meta::exception(
                 "overrides: a method declared after the overrider matches it "
                 "better than the one its call to `next` uses",
@@ -361,9 +388,67 @@ consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
 
         registrars.push_back(substitute(^^annotated_override, {argument}));
     }
+}
+
+consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
+    std::vector<std::meta::info> registrars;
+    append_overrides(registrars, scope, false, {});
 
     return substitute(^^openmethod::detail::tuple, registrars);
 }
+
+// The registrars for the overriders in the namespaces that `register_classes`
+// scans for the same arguments.
+template<auto... Groups>
+consteval auto all_annotated_overrides() -> std::meta::info {
+    using namespace openmethod::detail;
+
+    auto namespaces =
+        register_classes_items<Groups...>(register_classes_kind::namespaces);
+
+    if (namespaces.empty()) {
+        namespaces.push_back(^^::);
+    }
+
+    auto registries =
+        register_classes_items<Groups...>(register_classes_kind::registries);
+    std::vector<std::meta::info> registrars;
+
+    for (auto scope : namespaces) {
+        if (!scan_reaches(scope, namespaces)) {
+            append_overrides(registrars, scope, true, registries);
+        }
+    }
+
+    return substitute(^^openmethod::detail::tuple, registrars);
+}
+
+// The registries of the methods found by the scan, unless `Groups` specifies
+// registries: then an empty list, as `register_classes` uses those.
+template<auto... Groups>
+consteval auto method_registries() -> std::meta::info {
+    using namespace openmethod::detail;
+
+    std::vector<std::meta::info> registries;
+
+    if (register_classes_items<Groups...>(register_classes_kind::registries)
+            .empty()) {
+        for (auto found : reflected_scan_of<Groups...>().methods) {
+            push_unique(registries, template_arguments_of(found)[2]);
+        }
+    }
+
+    return substitute(^^mp11::mp_list, registries);
+}
+
+template<class Registries, auto... Groups>
+struct footer_classes;
+
+template<class... Registries, auto... Groups>
+struct footer_classes<mp11::mp_list<Registries...>, Groups...> {
+    using type = register_classes<
+        Groups..., openmethod::detail::reflection_group(^^Registries)...>;
+};
 
 } // namespace detail
 
@@ -377,6 +462,15 @@ using method_of = detail::function_method<detail::check_method(Function)>;
 template<std::meta::info Namespace>
 struct register_overriders {
     typename [: detail::annotated_overrides(Namespace) :] registrars;
+};
+
+// Like every registrar, an object of this class must be static.
+template<openmethod::detail::reflection_group... Groups>
+struct footer {
+    typename detail::footer_classes<
+        typename [: detail::method_registries<Groups...>() :],
+        Groups...>::type classes;
+    typename [: detail::all_annotated_overrides<Groups...>() :] overriders;
 };
 
 // `Overrider` is, by default, the calling function.
@@ -396,6 +490,10 @@ struct detail::annotated_method {
 };
 
 } // namespace boost::openmethod
+
+#define BOOST_OPENMETHOD_FOOTER(...)                                           \
+    BOOST_OPENMETHOD_REGISTER(                                                 \
+        ::boost::openmethod::experimental::footer<__VA_ARGS__>)
 
 #endif
 

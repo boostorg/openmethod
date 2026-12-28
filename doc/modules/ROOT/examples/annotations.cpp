@@ -32,7 +32,6 @@ using boost::openmethod::experimental::method_of;
 using boost::openmethod::experimental::next;
 using boost::openmethod::experimental::open_method;
 using boost::openmethod::experimental::overrides;
-using boost::openmethod::experimental::register_overriders;
 
 namespace animals {
 
@@ -106,11 +105,9 @@ void run_away(std::ostream& os, virtual_ptr<Cat> cat, virtual_ptr<Dog> dog) {
     os << cat->name << " runs away from " << dog->name;
 }
 
-BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
-
 } // namespace app
 
-BOOST_OPENMETHOD_REGISTER_CLASSES();
+static boost::openmethod::experimental::footer<> registrar;
 
 auto main() -> int {
     boost::openmethod::initialize();
