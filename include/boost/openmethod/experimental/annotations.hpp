@@ -65,8 +65,20 @@
 // declared in the same namespace, or names it, as in
 // `overrider(^^boost::lib, "poke")`.
 //
-// `register_overriders<^^app>` registers only the overriders, and does not look
-// in nested namespaces. Put any of these after the declarations it must find.
+// Friends. An overrider is a function: a class can declare it a friend. The
+// annotation goes on the declaration of the function in its namespace, not on
+// the friend declaration, where it is ignored. An overrider that is declared
+// only in a friend declaration, even if it is defined there, is not found.
+//
+// An overrider can also be a static member function, of the class it needs
+// access to, or of a class that others declare a friend. `footer` looks in the
+// classes that the namespaces declare. It cannot find the specializations of a
+// class template: register the overriders in each one with
+// `register_overriders`.
+//
+// `register_overriders<^^app>` registers only the overriders that a namespace,
+// or a class, declares; it does not look in nested namespaces and classes. Put
+// any of these after the declarations it must find.
 
 #ifndef BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
 #define BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
@@ -329,7 +341,8 @@ consteval auto find_methods(
     do {
         scope = parent_of(scope);
 
-        // Not `std` or `boost` themselves.
+        // Not a class, for an overrider that is a static member function. Nor
+        // `std` or `boost` themselves.
         if (is_namespace(scope) &&
             !openmethod::detail::is_excluded_namespace(scope)) {
             append_methods(methods, scope, target.name, cache);
@@ -359,6 +372,11 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
         throw std::meta::exception(
             "next_overrider: not in a function annotated with `overrider`",
             function);
+    }
+
+    if (is_class_member(function) && !is_static_member(function)) {
+        throw std::meta::exception(
+            "overrider: a member function must be static", function);
     }
 
     auto target = extract<overrider>(found[0]);
@@ -437,6 +455,17 @@ consteval void append_overrides(
         if (recursive && is_namespace(member) && !is_namespace_alias(member) &&
             !openmethod::detail::is_excluded_namespace(member)) {
             append_overrides(registrars, member, true, registries, cache);
+        }
+
+        // The static member functions of the classes that the scope declares.
+        if (recursive && is_type(member)) {
+            if (!is_type_alias(member) && is_class_type(member) &&
+                is_complete_type(member) && has_parent(member) &&
+                parent_of(member) == scope) {
+                append_overrides(registrars, member, true, registries, cache);
+            }
+
+            continue;
         }
 
         if (!openmethod::detail::can_be_annotated(member) ||
@@ -538,9 +567,10 @@ template<
 using method_of = detail::function_method<detail::check_method(Function)>;
 
 // Like every registrar, an object of this class must be static.
-template<std::meta::info Namespace>
+// `Scope` is a namespace or a class.
+template<std::meta::info Scope>
 struct register_overriders {
-    typename [: detail::annotated_overrides(Namespace) :] registrars;
+    typename [: detail::annotated_overrides(Scope) :] registrars;
 };
 
 // `Overrider` is, by default, the calling function.
