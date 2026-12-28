@@ -10,6 +10,8 @@
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/experimental/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
+#include <boost/openmethod/policies/throw_error_handler.hpp>
+#include <boost/openmethod/policies/vptr_map.hpp>
 
 #define BOOST_TEST_MODULE annotations
 #include <boost/test/unit_test.hpp>
@@ -454,5 +456,82 @@ BOOST_AUTO_TEST_CASE(argument_dependent_lookup) {
 }
 
 } // namespace adl_app
+
+namespace registries {
+
+struct zoo_registry :
+    boost::openmethod::default_registry::with<
+        boost::openmethod::policies::vptr_map<>>::
+        without<boost::openmethod::policies::type_hash> {};
+
+struct Animal { virtual ~Animal() = default; };
+struct Dog : Animal {};
+struct Plant { virtual ~Plant() = default; };
+struct Rose : Plant {};
+
+using animal_ptr = virtual_ptr<Animal, zoo_registry>;
+using dog_ptr = virtual_ptr<Dog, zoo_registry>;
+
+// Not the default registry: it would then depend on `zoo_registry`, in all the
+// tests.
+struct garden_registry : zoo_registry::with<
+                             boost::openmethod::policies::throw_error_handler> {
+};
+
+// The parameter specifies the registry.
+[[=open_method]] std::string poke(animal_ptr animal) {
+    return method_of<>::fn(animal);
+}
+
+// The parameters use two registries: the annotation must choose. An alias is
+// accepted.
+using garden = garden_registry;
+
+[[=open_method(^^garden)]]
+std::string find(animal_ptr animal, virtual_ptr<Plant, garden> plant) {
+    return method_of<>::fn(animal, plant);
+}
+
+// The parameter uses another registry than the method.
+[[=open_method(^^garden)]] std::string chase(animal_ptr animal) {
+    return method_of<>::fn(animal);
+}
+
+[[=overrides("poke")]] std::string poke_(dog_ptr) {
+    return "bark";
+}
+
+[[=overrides("find")]]
+std::string find_(animal_ptr, virtual_ptr<Rose, garden>) {
+    return "rose";
+}
+
+[[=overrides("find")]]
+std::string find_(dog_ptr dog, virtual_ptr<Rose, garden> rose) {
+    return "sniff " + next(dog, rose);
+}
+
+[[=overrides("chase")]] std::string chase_(dog_ptr) {
+    return "run";
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^registries>);
+BOOST_OPENMETHOD_CLASSES(Animal, Dog, zoo_registry);
+// Finds the classes through `find`.
+BOOST_OPENMETHOD_REGISTER_CLASSES(^^registries, ^^garden_registry);
+
+BOOST_AUTO_TEST_CASE(method_in_a_specified_registry) {
+    boost::openmethod::initialize<zoo_registry>();
+    boost::openmethod::initialize<garden_registry>();
+
+    Dog dog;
+    Rose rose;
+
+    BOOST_TEST(poke(dog) == "bark");
+    BOOST_TEST(find(dog, rose) == "sniff rose");
+    BOOST_TEST(chase(dog) == "run");
+}
+
+} // namespace registries
 
 #endif

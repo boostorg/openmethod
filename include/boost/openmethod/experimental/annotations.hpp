@@ -25,6 +25,10 @@
 //
 // then pass it: `method_of<self>`, `next<self>(dog)`.
 //
+// The registry of a method is deduced from its parameters, as usual. To choose
+// it, as a method must if its parameters use several registries, pass it to the
+// annotation: `[[=open_method(^^my_registry)]]`.
+//
 // `BOOST_OPENMETHOD_REGISTER_CLASSES` finds these methods.
 //
 // `overrides` takes the name of the method, because an overloaded function
@@ -53,8 +57,23 @@
 
 namespace boost::openmethod {
 
-// For the scan of `register_classes`.
-struct detail::method_annotation {};
+// The scan of `register_classes` looks for these two annotations.
+struct detail::method_registry_annotation {
+    std::meta::info registry;
+};
+
+struct detail::method_annotation {
+    consteval auto operator()(std::meta::info registry) const
+        -> method_registry_annotation {
+        if (!is_type(registry) || !is_class_type(registry) ||
+            !is_registry_type(registry)) {
+            throw std::meta::exception(
+                "open_method: the argument is not a registry", registry);
+        }
+
+        return {dealias(registry)};
+    }
+};
 
 namespace experimental {
 
@@ -78,18 +97,34 @@ namespace detail {
 template<std::meta::info Function>
 struct function_id;
 
-template<std::meta::info Function>
-using function_method =
-    method<function_id<Function>, typename [: type_of(Function) :]>;
-
 consteval auto has_annotation(std::meta::info function, std::meta::info type)
     -> bool {
     return !annotations_of_with_type(function, type).empty();
 }
 
+consteval auto method_type(std::meta::info function) -> std::meta::info {
+    std::vector<std::meta::info> arguments{
+        substitute(^^function_id, {std::meta::reflect_constant(function)}),
+        type_of(function)};
+    auto annotations = annotations_of_with_type(
+        function, ^^openmethod::detail::method_registry_annotation);
+
+    if (!annotations.empty()) {
+        arguments.push_back(
+            extract<openmethod::detail::method_registry_annotation>(
+                annotations[0])
+                .registry);
+    }
+
+    return substitute(^^method, arguments);
+}
+
+template<std::meta::info Function>
+using function_method = typename [: method_type(Function) :];
+
 consteval auto check_method(std::meta::info function) -> std::meta::info {
     if (!is_function(function) ||
-        !has_annotation(function, ^^openmethod::detail::method_annotation)) {
+        !openmethod::detail::is_annotated_method(function)) {
         throw std::meta::exception(
             "method_of: not in a function annotated with `open_method`",
             function);
@@ -132,7 +167,7 @@ consteval void append_methods(
          members_of(scope, std::meta::access_context::unchecked())) {
         if (is_function(member) && has_identifier(member) &&
             identifier_of(member) == name &&
-            has_annotation(member, ^^openmethod::detail::method_annotation)) {
+            openmethod::detail::is_annotated_method(member)) {
             methods.push_back(member);
         }
     }
