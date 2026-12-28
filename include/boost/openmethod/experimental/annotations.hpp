@@ -59,7 +59,11 @@
 // A method or an overrider cannot have C language linkage (`extern "C"`).
 //
 // The lookup sees methods only: other functions, and using-declarations and
-// using-directives, are ignored. So is namespace `std`, in ADL.
+// using-directives, are ignored. Like the scan of `register_classes`, it does
+// not look in `std` and `boost`: ADL ignores them, and the namespaces nested in
+// them. A method declared in one of these is found only if the overrider is
+// declared in the same namespace, or names it, as in
+// `overrider(^^boost::lib, "poke")`.
 //
 // `register_overriders<^^app>` registers only the overriders, and does not look
 // in nested namespaces. Put any of these after the declarations it must find.
@@ -229,9 +233,10 @@ consteval void append_methods(
     }
 }
 
-consteval auto is_in_std(std::meta::info scope) -> bool {
+// True for `std` and `boost`, and the namespaces nested in them.
+consteval auto is_in_excluded_namespace(std::meta::info scope) -> bool {
     for (; scope != ^^::; scope = parent_of(scope)) {
-        if (scope == ^^std) {
+        if (openmethod::detail::is_excluded_namespace(scope)) {
             return true;
         }
     }
@@ -249,8 +254,9 @@ consteval void append_namespace_of(
         entity = parent_of(entity);
     } while (!is_namespace(entity));
 
-    // Declaring a method in `std` is not allowed, and `std` is large.
-    if (!is_in_std(entity)) {
+    // Like the scan of `register_classes`: these namespaces are large, and
+    // methods are seldom declared there.
+    if (!is_in_excluded_namespace(entity)) {
         openmethod::detail::push_unique(namespaces, entity);
     }
 }
@@ -323,7 +329,9 @@ consteval auto find_methods(
     do {
         scope = parent_of(scope);
 
-        if (is_namespace(scope)) {
+        // Not `std` or `boost` themselves.
+        if (is_namespace(scope) &&
+            !openmethod::detail::is_excluded_namespace(scope)) {
             append_methods(methods, scope, target.name, cache);
         }
     } while (methods.empty() && scope != ^^::);

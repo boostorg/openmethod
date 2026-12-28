@@ -459,6 +459,58 @@ BOOST_AUTO_TEST_CASE(argument_dependent_lookup) {
 
 } // namespace adl_app
 
+// Like the scan of `register_classes`, the lookup does not look in `boost`,
+// unless asked to.
+namespace boost::openmethod_test_annotations {
+
+struct Shape {
+    virtual ~Shape() = default;
+};
+
+struct Circle : Shape {};
+
+[[=method]] inline int sides(virtual_ptr<Shape> shape) {
+    return method_of<>::fn(shape);
+}
+
+// In the namespace of the method.
+[[=overrider("sides")]] int circle_sides(virtual_ptr<Circle>) {
+    return 0;
+}
+
+BOOST_OPENMETHOD_REGISTER(
+    register_overriders<^^boost::openmethod_test_annotations>);
+
+} // namespace boost::openmethod_test_annotations
+
+namespace excluded_namespaces {
+
+using namespace boost::openmethod_test_annotations;
+
+struct Square : Shape {};
+
+BOOST_OPENMETHOD_CLASSES(Shape, Circle, Square);
+
+// ADL would not find the method.
+[[=overrider(^^boost::openmethod_test_annotations, "sides")]]
+int square_sides(virtual_ptr<Square>) {
+    return 4;
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^excluded_namespaces>);
+
+BOOST_AUTO_TEST_CASE(method_in_boost) {
+    boost::openmethod::initialize();
+
+    Circle circle;
+    Square square;
+
+    BOOST_TEST(sides(circle) == 0);
+    BOOST_TEST(sides(square) == 4);
+}
+
+} // namespace excluded_namespaces
+
 namespace registries {
 
 struct zoo_registry :
