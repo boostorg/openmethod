@@ -18,10 +18,7 @@
 
 #else
 
-using boost::openmethod::experimental::method_of;
-using boost::openmethod::experimental::next;
-using boost::openmethod::experimental::open_method;
-using boost::openmethod::experimental::overrides;
+using namespace boost::openmethod::experimental::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
@@ -31,10 +28,9 @@ namespace app {
 
 void poke(virtual_ptr<Animal>) {}
 
-[[=overrides("poke")]] void poke_(virtual_ptr<Dog>) {}
+[[=overrider("poke")]] void poke_(virtual_ptr<Dog>) {}
 
-BOOST_OPENMETHOD_REGISTER(
-    boost::openmethod::experimental::register_overriders<^^app>);
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 
 } // namespace app
 

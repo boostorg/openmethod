@@ -28,20 +28,17 @@ BOOST_AUTO_TEST_CASE(reflection_not_supported) {
 
 // clang-format off
 
-using boost::openmethod::experimental::method_of;
-using boost::openmethod::experimental::next;
-using boost::openmethod::experimental::open_method;
-using boost::openmethod::experimental::overrides;
+using namespace boost::openmethod::experimental::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
 struct Dog : Animal {};
 
-[[=open_method]] std::string poke(virtual_ptr<Animal> animal) {
+[[=method]] std::string poke(virtual_ptr<Animal> animal) {
     return method_of<>::fn(animal);
 }
 
-[[=overrides("poke")]] std::string poke_animal(virtual_ptr<Animal>) {
+[[=overrider("poke")]] std::string poke_animal(virtual_ptr<Animal>) {
     return "ignore";
 }
 
@@ -54,16 +51,16 @@ BOOST_OPENMETHOD_OVERRIDE(feed, (virtual_ptr<Dog>), std::string) {
 
 namespace outer {
 
-[[=overrides("poke")]] std::string poke_dog(virtual_ptr<Dog> dog) {
-    return "bark, " + next(dog);
+[[=overrider("poke")]] std::string poke_dog(virtual_ptr<Dog> dog) {
+    return "bark, " + next_overrider(dog);
 }
 
 namespace inner {
 
 struct Bulldog : Dog {};
 
-[[=overrides("poke")]] std::string poke_bulldog(virtual_ptr<Bulldog> dog) {
-    return "bite, " + next(dog);
+[[=overrider("poke")]] std::string poke_bulldog(virtual_ptr<Bulldog> dog) {
+    return "bite, " + next_overrider(dog);
 }
 
 } // namespace inner
@@ -80,12 +77,12 @@ struct registry :
 struct Plant { virtual ~Plant() = default; };
 struct Rose : Plant {};
 
-[[=open_method(^^registry)]]
+[[=method(^^registry)]]
 std::string water(virtual_ptr<Plant, registry> plant) {
     return method_of<>::fn(plant);
 }
 
-[[=overrides("water")]] std::string water_(virtual_ptr<Rose, registry>) {
+[[=overrider("water")]] std::string water_(virtual_ptr<Rose, registry>) {
     return "bloom";
 }
 
@@ -112,8 +109,8 @@ struct empty_registry : garden::registry::with<
                             boost::openmethod::policies::indirect_vptr> {};
 
 BOOST_AUTO_TEST_CASE(arguments) {
+    using boost::openmethod::footer;
     using boost::openmethod::register_classes;
-    using boost::openmethod::experimental::footer;
 
     // The registry of the method in `garden`.
     using found = footer<^^garden>;

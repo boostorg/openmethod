@@ -3,7 +3,7 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// next in a function that is not an overrider.
+// next_overrider in a function that is not an overrider.
 // Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
 // expected-error: not in a function annotated with
 
@@ -18,10 +18,7 @@
 
 #else
 
-using boost::openmethod::experimental::method_of;
-using boost::openmethod::experimental::next;
-using boost::openmethod::experimental::open_method;
-using boost::openmethod::experimental::overrides;
+using namespace boost::openmethod::experimental::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
@@ -30,11 +27,10 @@ struct Dog : Animal {};
 namespace app {
 
 void poke_(virtual_ptr<Dog> dog) {
-    next(dog);
+    next_overrider(dog);
 }
 
-BOOST_OPENMETHOD_REGISTER(
-    boost::openmethod::experimental::register_overriders<^^app>);
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 
 } // namespace app
 

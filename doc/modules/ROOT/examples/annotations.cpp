@@ -3,11 +3,11 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// https://godbolt.org/z/ovrjqqsKo
+// https://godbolt.org/z/hYaG78oce
 
 // clang-format off
 
-#include <boost/openmethod.hpp>
+#include <boost/openmethod/experimental/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -23,17 +23,11 @@ auto main() -> int {
 #include <memory>
 #include <string>
 
-#include <boost/openmethod.hpp>
 #include <boost/openmethod/experimental/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
 
 using boost::openmethod::virtual_ptr;
-using boost::openmethod::experimental::method_of;
-using boost::openmethod::experimental::next;
-using boost::openmethod::experimental::open_method;
-using boost::openmethod::experimental::overrides;
-
-namespace animals {
+using namespace boost::openmethod::experimental::annotations;
 
 struct Animal {
     Animal(std::string name) : name(name) {}
@@ -53,69 +47,61 @@ struct Bulldog : Dog {
     using Dog::Dog;
 };
 
-[[=open_method]]
+[[=method]]
 void poke(std::ostream& os, virtual_ptr<Animal> animal) {
     method_of<>::fn(os, animal);
 }
 
-[[=open_method]]
+[[=method]]
 void meet(std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
     method_of<>::fn(os, a, b);
 }
 
-} // namespace animals
-
-namespace app {
-
-using namespace animals;
-
-[[=overrides("poke")]]
+[[=overrider("poke")]]
 void hiss(std::ostream& os, virtual_ptr<Cat> cat) {
     os << cat->name << " hisses";
 }
 
-[[=overrides("poke")]]
+[[=overrider("poke")]]
 void bark(std::ostream& os, virtual_ptr<Dog> dog) {
     os << dog->name << " barks";
 }
 
-[[=overrides("poke")]]
+[[=overrider("poke")]]
 void bark_and_bite(std::ostream& os, virtual_ptr<Bulldog> dog) {
-    next(os, dog);
+    next_overrider(os, dog);
     os << " and bites back";
 }
 
-[[=overrides("meet")]]
+[[=overrider("meet")]]
 void ignore(std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
     os << a->name << " and " << b->name << " ignore each other";
 }
 
-[[=overrides("meet")]]
+[[=overrider("meet")]]
 void wag_tails(std::ostream& os, virtual_ptr<Dog>, virtual_ptr<Dog>) {
     os << "Both wag tails";
 }
 
-[[=overrides("meet")]]
+[[=overrider("meet")]]
 void chase(std::ostream& os, virtual_ptr<Dog> dog, virtual_ptr<Cat> cat) {
     os << dog->name << " chases " << cat->name;
 }
 
-[[=overrides("meet")]]
+[[=overrider("meet")]]
 void run_away(std::ostream& os, virtual_ptr<Cat> cat, virtual_ptr<Dog> dog) {
     os << cat->name << " runs away from " << dog->name;
 }
 
-} // namespace app
-
-static boost::openmethod::experimental::footer<> registrar;
+static boost::openmethod::footer<> registrar;
 
 auto main() -> int {
     boost::openmethod::initialize();
 
-    std::unique_ptr<animals::Animal> felix(new animals::Cat("Felix"));
-    std::unique_ptr<animals::Animal> tom(new animals::Cat("Tom"));
-    std::unique_ptr<animals::Animal> snoopy(new animals::Dog("Snoopy"));
-    std::unique_ptr<animals::Animal> hector(new animals::Bulldog("Hector"));
+    std::unique_ptr<Animal> felix(new Cat("Felix"));
+    std::unique_ptr<Animal> tom(new Cat("Tom"));
+    std::unique_ptr<Animal> snoopy(new Dog("Snoopy"));
+    std::unique_ptr<Animal> hector(new Bulldog("Hector"));
 
     poke(std::cout, *felix); // Felix hisses
     std::cout << ".\n";
