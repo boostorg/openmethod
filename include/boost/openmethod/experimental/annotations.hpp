@@ -56,6 +56,8 @@
 // An overrider cannot have the same name as the method: overload resolution
 // could select it in a call `poke(dog)`, and there would be no dispatch.
 //
+// A method or an overrider cannot have C language linkage (`extern "C"`).
+//
 // The lookup sees methods only: other functions, and using-declarations and
 // using-directives, are ignored. So is namespace `std`, in ADL.
 //
@@ -180,15 +182,49 @@ consteval auto parameter_types(std::meta::info function)
     return types;
 }
 
+// The methods that the namespaces looked at so far declare. A global namespace
+// can hold thousands of functions: without this, each overrider would go
+// through all of them, and a constant evaluation is only allowed so many
+// operations.
+struct namespace_methods {
+    std::meta::info scope;
+    std::vector<std::meta::info> methods;
+};
+
+using method_cache = std::vector<namespace_methods>;
+
+consteval auto methods_of(method_cache& cache, std::meta::info scope)
+    -> std::vector<std::meta::info> {
+    for (const auto& seen : cache) {
+        if (seen.scope == scope) {
+            return seen.methods;
+        }
+    }
+
+    std::vector<std::meta::info> methods;
+    auto members = members_of(scope, std::meta::access_context::unchecked());
+
+    // A loop on a pointer: this is evaluated at compile time, where the
+    // iterators of a vector cost more than what the loop does.
+    for (auto member = members.data(), end = member + members.size();
+         member != end; ++member) {
+        if (openmethod::detail::can_be_annotated(*member) &&
+            openmethod::detail::is_annotated_method(*member)) {
+            methods.push_back(*member);
+        }
+    }
+
+    cache.push_back({scope, methods});
+
+    return methods;
+}
+
 consteval void append_methods(
     std::vector<std::meta::info>& methods, std::meta::info scope,
-    std::string_view name) {
-    for (auto member :
-         members_of(scope, std::meta::access_context::unchecked())) {
-        if (is_function(member) && has_identifier(member) &&
-            identifier_of(member) == name &&
-            openmethod::detail::is_annotated_method(member)) {
-            methods.push_back(member);
+    std::string_view name, method_cache& cache) {
+    for (auto method : methods_of(cache, scope)) {
+        if (has_identifier(method) && identifier_of(method) == name) {
+            methods.push_back(method);
         }
     }
 }
@@ -271,12 +307,13 @@ consteval void append_associated_namespaces(
     }
 }
 
-consteval auto find_methods(std::meta::info function, overrider target)
+consteval auto find_methods(
+    std::meta::info function, overrider target, method_cache& cache)
     -> std::vector<std::meta::info> {
     std::vector<std::meta::info> methods;
 
     if (target.scope != std::meta::info{}) {
-        append_methods(methods, target.scope, target.name);
+        append_methods(methods, target.scope, target.name, cache);
 
         return methods;
     }
@@ -287,7 +324,7 @@ consteval auto find_methods(std::meta::info function, overrider target)
         scope = parent_of(scope);
 
         if (is_namespace(scope)) {
-            append_methods(methods, scope, target.name);
+            append_methods(methods, scope, target.name, cache);
         }
     } while (methods.empty() && scope != ^^::);
 
@@ -299,14 +336,15 @@ consteval auto find_methods(std::meta::info function, overrider target)
 
     for (auto associated : namespaces) {
         if (associated != scope) { // else already searched
-            append_methods(methods, associated, target.name);
+            append_methods(methods, associated, target.name, cache);
         }
     }
 
     return methods;
 }
 
-consteval auto locate_method(std::meta::info function) -> std::meta::info {
+consteval auto locate_method(std::meta::info function, method_cache& cache)
+    -> std::meta::info {
     auto found = annotations_of_with_type(function, ^^overrider);
 
     if (found.empty()) {
@@ -328,7 +366,7 @@ consteval auto locate_method(std::meta::info function) -> std::meta::info {
     std::vector<std::meta::info> candidates;
     bool viable = false;
 
-    for (auto method : find_methods(function, target)) {
+    for (auto method : find_methods(function, target, cache)) {
         std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
         args.append_range(parameter_types(method));
         candidates.push_back(substitute(^^candidate, args));
@@ -359,6 +397,12 @@ consteval auto locate_method(std::meta::info function) -> std::meta::info {
         template_arguments_of(invoke_result(guide_type, arguments))[0]);
 }
 
+consteval auto locate_method(std::meta::info function) -> std::meta::info {
+    method_cache cache;
+
+    return locate_method(function, cache);
+}
+
 // The answer is computed once per overrider, where it is first needed: in its
 // body, if it calls `next_overrider`. `append_overrides` asks again, and
 // refuses an answer that has changed.
@@ -373,22 +417,28 @@ using annotated_override = typename function_method<
 // these registries.
 consteval void append_overrides(
     std::vector<std::meta::info>& registrars, std::meta::info scope,
-    bool recursive, const std::vector<std::meta::info>& registries) {
+    bool recursive, const std::vector<std::meta::info>& registries,
+    method_cache& cache) {
     auto members = members_of(scope, std::meta::access_context::unchecked());
 
-    for (auto member : members) {
+    // A loop on a pointer, as in `methods_of`.
+    for (auto next = members.data(), end = next + members.size(); next != end;
+         ++next) {
+        auto member = *next;
+
         if (recursive && is_namespace(member) && !is_namespace_alias(member) &&
             !openmethod::detail::is_excluded_namespace(member)) {
-            append_overrides(registrars, member, true, registries);
+            append_overrides(registrars, member, true, registries, cache);
         }
 
-        if (!is_function(member) || !has_annotation(member, ^^overrider)) {
+        if (!openmethod::detail::can_be_annotated(member) ||
+            !has_annotation(member, ^^overrider)) {
             continue;
         }
 
         auto argument = std::meta::reflect_constant(member);
 
-        auto method = locate_method(member);
+        auto method = locate_method(member, cache);
 
         // A method's third template argument is its registry.
         if (!registries.empty() &&
@@ -411,7 +461,8 @@ consteval void append_overrides(
 
 consteval auto annotated_overrides(std::meta::info scope) -> std::meta::info {
     std::vector<std::meta::info> registrars;
-    append_overrides(registrars, scope, false, {});
+    method_cache cache;
+    append_overrides(registrars, scope, false, {}, cache);
 
     return substitute(^^openmethod::detail::tuple, registrars);
 }
@@ -432,10 +483,11 @@ consteval auto all_annotated_overrides() -> std::meta::info {
     auto registries =
         register_classes_items<Groups...>(register_classes_kind::registries);
     std::vector<std::meta::info> registrars;
+    method_cache cache;
 
     for (auto scope : namespaces) {
         if (!scan_reaches(scope, namespaces)) {
-            append_overrides(registrars, scope, true, registries);
+            append_overrides(registrars, scope, true, registries, cache);
         }
     }
 

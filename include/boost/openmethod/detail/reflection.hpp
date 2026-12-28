@@ -325,6 +325,15 @@ consteval auto specialization_named_by_variable(
 struct method_annotation;
 struct method_registry_annotation;
 
+// True if `member` is a function that the scans ask for its annotations. A
+// global namespace holds thousands of functions, nearly all of them from C
+// headers, and asking for the annotations of a function is what costs: a
+// function with C language linkage is thus left out, at once.
+consteval auto can_be_annotated(std::meta::info member) -> bool {
+    return std::meta::is_function(member) &&
+        !std::meta::has_c_language_linkage(member);
+}
+
 consteval auto is_annotated_method(std::meta::info function) -> bool {
     return !std::meta::annotations_of_with_type(function, ^^method_annotation)
                 .empty() ||
@@ -432,7 +441,7 @@ consteval void scan_scope(
             continue;
         }
 
-        if (look_at_functions && std::meta::is_function(member) &&
+        if (look_at_functions && can_be_annotated(member) &&
             is_annotated_method(member)) {
             std::vector<std::meta::info> arguments;
             arguments.push_back(std::meta::reflect_constant(member));
