@@ -10,7 +10,7 @@
 // `boost::openmethod::experimental::annotations`, except `footer`, which is in
 // `boost::openmethod`. In namespace `app`:
 //
-//     [[=method]] void poke(virtual_ptr<Animal> animal) {
+//     [[=method]] inline void poke(virtual_ptr<Animal> animal) {
 //         return method_of<>::fn(animal);
 //     }
 //
@@ -18,6 +18,9 @@
 //     void poke_(virtual_ptr<Dog> dog) { next_overrider(dog); }
 //
 //     static boost::openmethod::footer<> registrar; // at the end of the file
+//
+// The function that declares a method only forwards to it. Make it `inline`, as
+// methods are usually declared in headers.
 //
 // `method_of<>` is the method declared by the function that contains it, and
 // `next_overrider` calls the next overrider after the function that contains

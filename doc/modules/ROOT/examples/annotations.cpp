@@ -48,12 +48,13 @@ struct Bulldog : Dog {
 };
 
 [[=method]]
-void poke(std::ostream& os, virtual_ptr<Animal> animal) {
+inline void poke(std::ostream& os, virtual_ptr<Animal> animal) {
     method_of<>::fn(os, animal);
 }
 
 [[=method]]
-void meet(std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
+inline void meet(
+    std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
     method_of<>::fn(os, a, b);
 }
 

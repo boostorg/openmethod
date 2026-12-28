@@ -46,24 +46,24 @@ BOOST_OPENMETHOD_CLASSES(Animal, Dog, Bulldog, Matrix, Diagonal);
 
 namespace app {
 
-[[=method]] std::string poke(virtual_ptr<Animal> animal) {
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal) {
     return method_of<>::fn(animal);
 }
 
-[[=method]] std::string poke(virtual_ptr<Matrix> matrix) {
+[[=method]] inline std::string poke(virtual_ptr<Matrix> matrix) {
     return method_of<>::fn(matrix);
 }
 
-[[=method]] std::string poke(virtual_ptr<Animal> animal, int i) {
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal, int i) {
     return method_of<>::fn(animal, i);
 }
 
-[[=method]] std::string poke(virtual_ptr<Animal> animal, long i) {
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal, long i) {
     return method_of<>::fn(animal, i);
 }
 
 [[=method]]
-std::string poke(virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
+inline std::string poke(virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
     return method_of<>::fn(a, b);
 }
 
@@ -158,7 +158,7 @@ struct BigPlus : Plus {
 BOOST_OPENMETHOD_CLASSES(Node, Variable, Plus, BigPlus);
 
 [[=method]]
-void postfix(virtual_ptr<const Node> node, std::ostream& os) {
+inline void postfix(virtual_ptr<const Node> node, std::ostream& os) {
     method_of<>::fn(node, os);
 }
 
@@ -221,7 +221,8 @@ struct Mineral {
 struct Quartz : Mineral {};
 
 [[=method]]
-std::string find(int, virtual_ptr<Animal> animal, virtual_ptr<Plant> plant) {
+inline std::string find(
+    int, virtual_ptr<Animal> animal, virtual_ptr<Plant> plant) {
     return method_of<>::fn(0, animal, plant);
 }
 
@@ -253,7 +254,7 @@ BOOST_AUTO_TEST_CASE(scan_finds_annotated_methods) {
 // In a lambda, the function has to be specified.
 namespace lambdas {
 
-[[=method]] std::string poke(virtual_ptr<ast::Node> node) {
+[[=method]] inline std::string poke(virtual_ptr<ast::Node> node) {
     constexpr auto self = std::meta::access_context::current().scope();
 
     return [&] { return method_of<self>::fn(node); }();
@@ -291,7 +292,7 @@ struct Animal {
 
 struct Dog : Animal {};
 
-[[=method]] std::string poke(virtual_ptr<Animal> animal) {
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal) {
     return method_of<>::fn(animal);
 }
 
@@ -308,7 +309,7 @@ namespace inner {
 } // namespace inner
 } // namespace enclosing
 
-[[=method]] std::string bark(int i, virtual_ptr<Animal> animal) {
+[[=method]] inline std::string bark(int i, virtual_ptr<Animal> animal) {
     return method_of<>::fn(i, animal);
 }
 
@@ -344,13 +345,13 @@ BOOST_AUTO_TEST_CASE(enclosing_namespaces) {
 // outer `poke` would be ambiguous with the inner one.
 namespace hiding {
 
-[[=method]] std::string poke(virtual_ptr<ast::Node> node) {
+[[=method]] inline std::string poke(virtual_ptr<ast::Node> node) {
     return method_of<>::fn(node);
 }
 
 namespace inner {
 
-[[=method]] std::string poke(virtual_ptr<ast::Node> node) {
+[[=method]] inline std::string poke(virtual_ptr<ast::Node> node) {
     return method_of<>::fn(node);
 }
 
@@ -379,7 +380,7 @@ struct Shape {
     virtual ~Shape() = default;
 };
 
-[[=method]] int sides(virtual_ptr<Shape> shape) {
+[[=method]] inline int sides(virtual_ptr<Shape> shape) {
     return method_of<>::fn(shape);
 }
 
@@ -389,7 +390,7 @@ namespace adl_enum {
 
 enum class unit { metre };
 
-[[=method]] int length(virtual_ptr<adl_shapes::Shape> shape, unit u) {
+[[=method]] inline int length(virtual_ptr<adl_shapes::Shape> shape, unit u) {
     return method_of<>::fn(shape, u);
 }
 
@@ -400,7 +401,7 @@ namespace adl_pointer {
 struct Pen {};
 
 [[=method]]
-int draw(virtual_ptr<adl_shapes::Shape> shape, const Pen* pen) {
+inline int draw(virtual_ptr<adl_shapes::Shape> shape, const Pen* pen) {
     return method_of<>::fn(shape, pen);
 }
 
@@ -411,7 +412,8 @@ namespace adl_template {
 struct Color {};
 
 [[=method]]
-int paint(virtual_ptr<adl_shapes::Shape> shape, std::vector<Color> colors) {
+inline int paint(
+    virtual_ptr<adl_shapes::Shape> shape, std::vector<Color> colors) {
     return method_of<>::fn(shape, colors);
 }
 
@@ -479,7 +481,7 @@ struct garden_registry : zoo_registry::with<
 };
 
 // The parameter specifies the registry.
-[[=method]] std::string poke(animal_ptr animal) {
+[[=method]] inline std::string poke(animal_ptr animal) {
     return method_of<>::fn(animal);
 }
 
@@ -488,12 +490,12 @@ struct garden_registry : zoo_registry::with<
 using garden = garden_registry;
 
 [[=method(^^garden)]]
-std::string find(animal_ptr animal, virtual_ptr<Plant, garden> plant) {
+inline std::string find(animal_ptr animal, virtual_ptr<Plant, garden> plant) {
     return method_of<>::fn(animal, plant);
 }
 
 // The parameter uses another registry than the method.
-[[=method(^^garden)]] std::string chase(animal_ptr animal) {
+[[=method(^^garden)]] inline std::string chase(animal_ptr animal) {
     return method_of<>::fn(animal);
 }
 

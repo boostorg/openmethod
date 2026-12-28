@@ -34,7 +34,7 @@ using boost::openmethod::virtual_ptr;
 struct Animal { virtual ~Animal() = default; };
 struct Dog : Animal {};
 
-[[=method]] std::string poke(virtual_ptr<Animal> animal) {
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal) {
     return method_of<>::fn(animal);
 }
 
@@ -78,7 +78,7 @@ struct Plant { virtual ~Plant() = default; };
 struct Rose : Plant {};
 
 [[=method(^^registry)]]
-std::string water(virtual_ptr<Plant, registry> plant) {
+inline std::string water(virtual_ptr<Plant, registry> plant) {
     return method_of<>::fn(plant);
 }
 

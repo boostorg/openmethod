@@ -23,7 +23,7 @@ using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
 
-[[=method(^^Animal)]] void poke(virtual_ptr<Animal> animal) {
+[[=method(^^Animal)]] inline void poke(virtual_ptr<Animal> animal) {
     method_of<>::fn(animal);
 }
 

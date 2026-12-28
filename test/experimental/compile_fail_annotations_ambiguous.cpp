@@ -26,11 +26,11 @@ struct Dog : Animal {};
 
 namespace app {
 
-[[=method]] void poke(virtual_ptr<Animal> animal, long i) {
+[[=method]] inline void poke(virtual_ptr<Animal> animal, long i) {
     method_of<>::fn(animal, i);
 }
 
-[[=method]] void poke(virtual_ptr<Animal> animal, double d) {
+[[=method]] inline void poke(virtual_ptr<Animal> animal, double d) {
     method_of<>::fn(animal, d);
 }
 

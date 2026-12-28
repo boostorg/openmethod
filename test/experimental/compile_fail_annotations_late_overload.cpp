@@ -27,7 +27,7 @@ struct Dog : Animal {};
 
 namespace app {
 
-[[=method]] void poke(virtual_ptr<Animal> animal, long i) {
+[[=method]] inline void poke(virtual_ptr<Animal> animal, long i) {
     method_of<>::fn(animal, i);
 }
 
@@ -35,7 +35,7 @@ namespace app {
     next_overrider(dog, i);
 }
 
-[[=method]] void poke(virtual_ptr<Animal> animal, int i) {
+[[=method]] inline void poke(virtual_ptr<Animal> animal, int i) {
     method_of<>::fn(animal, i);
 }
 
