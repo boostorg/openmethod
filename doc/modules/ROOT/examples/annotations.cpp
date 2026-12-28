@@ -99,10 +99,10 @@ static boost::openmethod::footer<> registrar;
 auto main() -> int {
     boost::openmethod::initialize();
 
-    std::unique_ptr<Animal> felix(new Cat("Felix"));
-    std::unique_ptr<Animal> tom(new Cat("Tom"));
-    std::unique_ptr<Animal> snoopy(new Dog("Snoopy"));
-    std::unique_ptr<Animal> hector(new Bulldog("Hector"));
+    std::unique_ptr<Animal> felix = std::make_unique<Cat>("Felix");
+    std::unique_ptr<Animal> tom = std::make_unique<Cat>("Tom");
+    std::unique_ptr<Animal> snoopy = std::make_unique<Dog>("Snoopy");
+    std::unique_ptr<Animal> hector = std::make_unique<Bulldog>("Hector");
 
     poke(std::cout, *felix); // Felix hisses
     std::cout << ".\n";
