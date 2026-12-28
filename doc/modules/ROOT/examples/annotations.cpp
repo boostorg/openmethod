@@ -3,7 +3,7 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// https://godbolt.org/z/hYaG78oce
+// https://godbolt.org/z/jq69WvGhv
 
 // clang-format off
 
@@ -19,15 +19,7 @@ auto main() -> int {
 #else
 
 // tag::content[]
-#include <iostream>
-#include <memory>
 #include <string>
-
-#include <boost/openmethod/experimental/annotations.hpp>
-#include <boost/openmethod/initialize.hpp>
-
-using boost::openmethod::virtual_ptr;
-using namespace boost::openmethod::experimental::annotations;
 
 struct Animal {
     Animal(std::string name) : name(name) {}
@@ -47,15 +39,24 @@ struct Bulldog : Dog {
     using Dog::Dog;
 };
 
+#include <iostream>
+#include <memory>
+
+#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/initialize.hpp>
+
+using boost::openmethod::virtual_ptr;
+using namespace boost::openmethod::experimental::annotations;
+
 [[=method]]
 inline void poke(std::ostream& os, virtual_ptr<Animal> animal) {
-    method_of<>::fn(os, animal);
+    method_of<>::fn(os, animal); // drat! cannot be generated
 }
 
 [[=method]]
 inline void meet(
     std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
-    method_of<>::fn(os, a, b);
+    method_of<>::fn(os, a, b); // and double drat!
 }
 
 [[=overrider("poke")]]
