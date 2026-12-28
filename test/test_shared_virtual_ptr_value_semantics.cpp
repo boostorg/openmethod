@@ -29,10 +29,21 @@ static_assert(!SameSmartPtr<
 // Moves are noexcept, so containers relocate by moving, not copying.
 static_assert(std::is_nothrow_move_constructible_v<shared_virtual_ptr<Animal>>);
 static_assert(std::is_nothrow_move_assignable_v<shared_virtual_ptr<Animal>>);
-static_assert(std::is_nothrow_constructible_v<
-    shared_virtual_ptr<Animal>, shared_virtual_ptr<Dog>&&>);
-static_assert(std::is_nothrow_assignable_v<
-    shared_virtual_ptr<Animal>&, shared_virtual_ptr<Dog>&&>);
+
+// A conversion is as noexcept as the conversion of the shared_ptr it holds.
+// The standard declares every shared_ptr assignment noexcept, but libc++ omits
+// it on the converting ones, so the expectation is read from the shared_ptr
+// rather than spelled out.
+static_assert(
+    std::is_nothrow_constructible_v<
+        shared_virtual_ptr<Animal>, shared_virtual_ptr<Dog>&&> ==
+    std::is_nothrow_constructible_v<
+        std::shared_ptr<Animal>, std::shared_ptr<Dog>&&>);
+static_assert(
+    std::is_nothrow_assignable_v<
+        shared_virtual_ptr<Animal>&, shared_virtual_ptr<Dog>&&> ==
+    std::is_nothrow_assignable_v<
+        std::shared_ptr<Animal>&, std::shared_ptr<Dog>&&>);
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(
     shared_virtual_ptr_value, Registry, test_policies) {
