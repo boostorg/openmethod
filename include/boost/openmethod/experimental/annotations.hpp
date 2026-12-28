@@ -112,7 +112,7 @@ struct overrider {
 namespace detail {
 
 template<std::meta::info Function>
-struct function_id;
+struct method_id;
 
 consteval auto has_annotation(std::meta::info function, std::meta::info type)
     -> bool {
@@ -121,7 +121,7 @@ consteval auto has_annotation(std::meta::info function, std::meta::info type)
 
 consteval auto method_type(std::meta::info function) -> std::meta::info {
     std::vector<std::meta::info> arguments{
-        substitute(^^function_id, {std::meta::reflect_constant(function)}),
+        substitute(^^method_id, {std::meta::reflect_constant(function)}),
         type_of(function)};
     auto annotations = annotations_of_with_type(
         function, ^^openmethod::detail::method_registry_annotation);
