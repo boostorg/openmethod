@@ -35,9 +35,11 @@
 // it, as a method must if its parameters use several registries, pass it to the
 // annotation: `[[=method(^^my_registry)]]`.
 //
-// `footer` registers the overriders and the classes it finds in the global
-// namespace, or in the namespaces passed to it, and in the namespaces nested in
-// them. Its arguments are those of `register_classes`: namespaces, classes,
+// `footer` looks in the global namespace, or in the namespaces passed to it,
+// and in the namespaces nested in them. It registers the overriders it finds
+// there and, like `register_classes`, only the classes that the methods need:
+// those that their virtual parameters name, and the classes derived from them.
+// Its arguments are those of `register_classes`: namespaces, classes,
 // registries. `footer<^^zoo>`, where `zoo` is a registry, registers only the
 // overriders of the methods in `zoo`, and their classes. If no registry is
 // specified, those of all the methods found are used.

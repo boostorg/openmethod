@@ -88,6 +88,10 @@ inline std::string water(virtual_ptr<Plant, registry> plant) {
 
 } // namespace garden
 
+// Classes that no method needs.
+struct Rock { virtual ~Rock() = default; };
+struct Pebble : Rock {};
+
 BOOST_OPENMETHOD_FOOTER();
 
 BOOST_AUTO_TEST_CASE(registers_overriders_and_classes) {
@@ -102,6 +106,35 @@ BOOST_AUTO_TEST_CASE(registers_overriders_and_classes) {
     BOOST_TEST(poke(bulldog) == "bite, bark, ignore");
     BOOST_TEST(feed(bulldog) == "bone");
     BOOST_TEST(garden::water(rose) == "bloom");
+}
+
+template<class Registry, class Class, class Compiler>
+auto is_registered(const Compiler& compiler) -> bool {
+    return compiler.class_map.count(
+               Registry::rtti::type_index(
+                   Registry::rtti::template static_type<Class>())) != 0;
+}
+
+// Like `register_classes`: the classes that the methods of a registry dispatch
+// on, and the classes derived from them. Not every class the scan comes across.
+BOOST_AUTO_TEST_CASE(registers_only_the_classes_of_the_methods) {
+    using boost::openmethod::default_registry;
+
+    auto animals = boost::openmethod::initialize();
+    auto plants = boost::openmethod::initialize<garden::registry>();
+
+    BOOST_TEST((is_registered<default_registry, Animal>(animals)));
+    BOOST_TEST((is_registered<default_registry, Dog>(animals)));
+    BOOST_TEST(
+        (is_registered<default_registry, outer::inner::Bulldog>(animals)));
+    BOOST_TEST((!is_registered<default_registry, Rock>(animals)));
+    BOOST_TEST((!is_registered<default_registry, Pebble>(animals)));
+    BOOST_TEST((!is_registered<default_registry, garden::Plant>(animals)));
+
+    BOOST_TEST((is_registered<garden::registry, garden::Plant>(plants)));
+    BOOST_TEST((is_registered<garden::registry, garden::Rose>(plants)));
+    BOOST_TEST((!is_registered<garden::registry, Animal>(plants)));
+    BOOST_TEST((!is_registered<garden::registry, Rock>(plants)));
 }
 
 // Without a method.
