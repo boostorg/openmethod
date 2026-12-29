@@ -76,32 +76,32 @@ std::string poke(virtual_ptr<Bulldog>, char) {
 
 namespace ext {
 
-[[=overrider(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>) {
+[[=override(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>) {
     return "dog";
 }
 
-[[=overrider(^^app, "poke")]] std::string poke_(virtual_ptr<Bulldog> dog) {
+[[=override(^^app, "poke")]] std::string poke_(virtual_ptr<Bulldog> dog) {
     return "bulldog " + next_overrider(dog);
 }
 
-[[=overrider(^^app, "poke")]] std::string poke_(virtual_ptr<Diagonal>) {
+[[=override(^^app, "poke")]] std::string poke_(virtual_ptr<Diagonal>) {
     return "diagonal";
 }
 
-[[=overrider(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>, int) {
+[[=override(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>, int) {
     return "dog int";
 }
 
-[[=overrider(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>, long) {
+[[=override(^^app, "poke")]] std::string poke_(virtual_ptr<Dog>, long) {
     return "dog long";
 }
 
-[[=overrider(^^app, "poke")]]
+[[=override(^^app, "poke")]]
 std::string poke_(virtual_ptr<Dog>, virtual_ptr<Animal>) {
     return "dog animal";
 }
 
-[[=overrider(^^app, "poke")]]
+[[=override(^^app, "poke")]]
 std::string poke_(virtual_ptr<Dog> a, virtual_ptr<Bulldog> b) {
     return "dog bulldog " + next_overrider(a, b);
 }
@@ -162,12 +162,12 @@ inline void postfix(virtual_ptr<const Node> node, std::ostream& os) {
     method_of<>::fn(node, os);
 }
 
-[[=overrider("postfix")]]
+[[=override("postfix")]]
 void postfix_(virtual_ptr<const Variable> var, std::ostream& os) {
     os << var->value;
 }
 
-[[=overrider("postfix")]]
+[[=override("postfix")]]
 void postfix_(virtual_ptr<const Plus> plus, std::ostream& os) {
     postfix(plus->left, os);
     os << ' ';
@@ -175,7 +175,7 @@ void postfix_(virtual_ptr<const Plus> plus, std::ostream& os) {
     os << " +";
 }
 
-[[=overrider("postfix")]]
+[[=override("postfix")]]
 void postfix_(virtual_ptr<const BigPlus> plus, std::ostream& os) {
     os << '[';
     next_overrider(plus, os);
@@ -226,7 +226,7 @@ inline std::string find(
     return method_of<>::fn(0, animal, plant);
 }
 
-[[=overrider("find")]]
+[[=override("find")]]
 std::string find_(int, virtual_ptr<Dog>, virtual_ptr<Rose>) {
     return "sniff";
 }
@@ -260,11 +260,11 @@ namespace lambdas {
     return [&] { return method_of<self>::fn(node); }();
 }
 
-[[=overrider("poke")]] std::string poke_(virtual_ptr<ast::Plus>) {
+[[=override("poke")]] std::string poke_(virtual_ptr<ast::Plus>) {
     return "plus";
 }
 
-[[=overrider("poke")]] std::string poke_(virtual_ptr<ast::BigPlus> plus) {
+[[=override("poke")]] std::string poke_(virtual_ptr<ast::BigPlus> plus) {
     constexpr auto self = std::meta::access_context::current().scope();
 
     return [&] { return "big " + next_overrider<self>(plus); }();
@@ -304,7 +304,7 @@ void bark(int) {
 
 namespace inner {
 
-[[=overrider("bark")]] std::string bark_(int, virtual_ptr<Dog>);
+[[=override("bark")]] std::string bark_(int, virtual_ptr<Dog>);
 
 } // namespace inner
 } // namespace enclosing
@@ -323,7 +323,7 @@ BOOST_OPENMETHOD_REGISTER(register_overriders<^^enclosing::inner>);
 
 } // namespace enclosing::inner
 
-[[=overrider("poke")]] std::string poke_(virtual_ptr<Dog>) {
+[[=override("poke")]] std::string poke_(virtual_ptr<Dog>) {
     return "bark";
 }
 
@@ -355,7 +355,7 @@ namespace inner {
     return method_of<>::fn(node);
 }
 
-[[=overrider("poke")]] std::string poke_(virtual_ptr<ast::Variable>) {
+[[=override("poke")]] std::string poke_(virtual_ptr<ast::Variable>) {
     return "inner";
 }
 
@@ -425,20 +425,20 @@ struct Square : adl_shapes::Shape {};
 
 BOOST_OPENMETHOD_CLASSES(adl_shapes::Shape, Square);
 
-[[=overrider("sides")]] int sides_(virtual_ptr<Square>) {
+[[=override("sides")]] int sides_(virtual_ptr<Square>) {
     return 4;
 }
 
-[[=overrider("length")]] int length_(virtual_ptr<Square>, adl_enum::unit) {
+[[=override("length")]] int length_(virtual_ptr<Square>, adl_enum::unit) {
     return 5;
 }
 
-[[=overrider("draw")]]
+[[=override("draw")]]
 int draw_(virtual_ptr<Square>, const adl_pointer::Pen*) {
     return 6;
 }
 
-[[=overrider("paint")]]
+[[=override("paint")]]
 int paint_(virtual_ptr<Square>, std::vector<adl_template::Color> colors) {
     return static_cast<int>(colors.size());
 }
@@ -474,7 +474,7 @@ struct Circle : Shape {};
 }
 
 // In the namespace of the method.
-[[=overrider("sides")]] int circle_sides(virtual_ptr<Circle>) {
+[[=override("sides")]] int circle_sides(virtual_ptr<Circle>) {
     return 0;
 }
 
@@ -492,7 +492,7 @@ struct Square : Shape {};
 BOOST_OPENMETHOD_CLASSES(Shape, Circle, Square);
 
 // ADL would not find the method.
-[[=overrider(^^boost::openmethod_test_annotations, "sides")]]
+[[=override(^^boost::openmethod_test_annotations, "sides")]]
 int square_sides(virtual_ptr<Square>) {
     return 4;
 }
@@ -551,21 +551,21 @@ inline std::string find(animal_ptr animal, virtual_ptr<Plant, garden> plant) {
     return method_of<>::fn(animal);
 }
 
-[[=overrider("poke")]] std::string poke_(dog_ptr) {
+[[=override("poke")]] std::string poke_(dog_ptr) {
     return "bark";
 }
 
-[[=overrider("find")]]
+[[=override("find")]]
 std::string find_(animal_ptr, virtual_ptr<Rose, garden>) {
     return "rose";
 }
 
-[[=overrider("find")]]
+[[=override("find")]]
 std::string find_(dog_ptr dog, virtual_ptr<Rose, garden> rose) {
     return "sniff " + next_overrider(dog, rose);
 }
 
-[[=overrider("chase")]] std::string chase_(dog_ptr) {
+[[=override("chase")]] std::string chase_(dog_ptr) {
     return "run";
 }
 

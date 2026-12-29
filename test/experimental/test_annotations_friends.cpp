@@ -48,7 +48,7 @@ class Dog : public Animal {
     return method_of<>::fn(animal);
 }
 
-[[=overrider("poke")]] std::string bark(virtual_ptr<Dog> dog) {
+[[=override("poke")]] std::string bark(virtual_ptr<Dog> dog) {
     return "bark " + dog->secret;
 }
 
@@ -91,7 +91,7 @@ class Dog : public Animal {};
     return method_of<>::fn(animal);
 }
 
-[[=overrider("poke")]] std::string bark(virtual_ptr<Dog> dog) {
+[[=override("poke")]] std::string bark(virtual_ptr<Dog> dog) {
     return "bark " + dog->secret;
 }
 
@@ -125,7 +125,7 @@ class Animal {
 class Dog : public Animal {
     std::string secret = "dog";
 
-    [[=overrider("poke")]] static std::string bark(virtual_ptr<Dog> dog) {
+    [[=override("poke")]] static std::string bark(virtual_ptr<Dog> dog) {
         return "bark " + dog->secret;
     }
 };
@@ -133,7 +133,7 @@ class Dog : public Animal {
 class Bulldog : public Dog {
     std::string secret = "bulldog";
 
-    [[=overrider("poke")]] static std::string bite(virtual_ptr<Bulldog> dog) {
+    [[=override("poke")]] static std::string bite(virtual_ptr<Bulldog> dog) {
         return "bite " + dog->secret + ", " + next_overrider(dog);
     }
 };
@@ -177,12 +177,12 @@ class Cat : public Animal {
 }
 
 struct overriders {
-    [[=overrider("poke")]] static std::string bark(virtual_ptr<Dog> dog) {
+    [[=override("poke")]] static std::string bark(virtual_ptr<Dog> dog) {
         return "bark " + dog->secret;
     }
 
     struct cats {
-        [[=overrider("poke")]] static std::string hiss(virtual_ptr<Cat> cat) {
+        [[=override("poke")]] static std::string hiss(virtual_ptr<Cat> cat) {
             return "hiss " + cat->secret;
         }
     };
@@ -224,7 +224,7 @@ class Cat : public Animal {};
 }
 
 template<> struct poke_overriders<Dog> {
-    [[=overrider("poke")]] static std::string fn(virtual_ptr<Dog> dog) {
+    [[=override("poke")]] static std::string fn(virtual_ptr<Dog> dog) {
         return "bark " + dog->secret;
     }
 };
@@ -232,7 +232,7 @@ template<> struct poke_overriders<Dog> {
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^poke_overriders<Dog>>);
 
 template<> struct poke_overriders<Cat> {
-    [[=overrider("poke")]] static std::string fn(virtual_ptr<Cat> cat) {
+    [[=override("poke")]] static std::string fn(virtual_ptr<Cat> cat) {
         return "hiss " + cat->secret;
     }
 };

@@ -28,7 +28,7 @@ namespace app {
 
 void poke(virtual_ptr<Animal>) {}
 
-[[=overrider("poke")]] void poke_(virtual_ptr<Dog>) {}
+[[=override("poke")]] void poke_(virtual_ptr<Dog>) {}
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 

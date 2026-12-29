@@ -14,7 +14,7 @@
 //         return method_of<>::fn(animal);
 //     }
 //
-//     [[=overrider("poke")]]
+//     [[=override("poke")]]
 //     void poke_(virtual_ptr<Dog> dog) { next_overrider(dog); }
 //
 //     static boost::openmethod::footer<> registrar; // at the end of the file
@@ -46,11 +46,11 @@
 // `BOOST_OPENMETHOD_REGISTER_CLASSES` finds annotated methods too, and
 // registers only the classes.
 //
-// `overrider` takes the name of the method, because an overloaded function
+// `override` takes the name of the method, because an overloaded function
 // cannot be reflected. The method is looked up like the function in a call
 // `poke(dog)`, made where the overrider is declared: in the namespaces that
 // enclose the overrider, innermost first, and in those associated with the
-// types of its parameters (ADL). `overrider(^^ns, "poke")` looks in namespace
+// types of its parameters (ADL). `override(^^ns, "poke")` looks in namespace
 // `ns` only. The parameters of the overrider then select the overload.
 //
 // An overrider cannot have the same name as the method: overload resolution
@@ -63,7 +63,7 @@
 // not look in `std` and `boost`: ADL ignores them, and the namespaces nested in
 // them. A method declared in one of these is found only if the overrider is
 // declared in the same namespace, or names it, as in
-// `overrider(^^boost::lib, "poke")`.
+// `override(^^boost::lib, "poke")`.
 //
 // Friends. An overrider is a function: a class can declare it a friend. The
 // annotation goes on the declaration of the function in its namespace, not on
@@ -117,15 +117,15 @@ namespace experimental::annotations {
 
 inline constexpr openmethod::detail::method_annotation method{};
 
-struct overrider {
+struct override {
     std::meta::info scope; // null: look the name up
     const char* name;
 
-    consteval explicit overrider(std::string_view name) :
-        overrider(std::meta::info{}, name) {
+    consteval explicit override(std::string_view name) :
+        override(std::meta::info{}, name) {
     }
 
-    consteval overrider(std::meta::info scope, std::string_view name) :
+    consteval override(std::meta::info scope, std::string_view name) :
         scope(scope), name(std::define_static_string(name)) {
     }
 };
@@ -326,7 +326,7 @@ consteval void append_associated_namespaces(
 }
 
 consteval auto find_methods(
-    std::meta::info function, overrider target, method_cache& cache)
+    std::meta::info function, override target, method_cache& cache)
     -> std::vector<std::meta::info> {
     std::vector<std::meta::info> methods;
 
@@ -366,24 +366,24 @@ consteval auto find_methods(
 
 consteval auto locate_method(std::meta::info function, method_cache& cache)
     -> std::meta::info {
-    auto found = annotations_of_with_type(function, ^^overrider);
+    auto found = annotations_of_with_type(function, ^^override);
 
     if (found.empty()) {
         throw std::meta::exception(
-            "next_overrider: not in a function annotated with `overrider`",
+            "next_overrider: not in a function annotated with `override`",
             function);
     }
 
     if (is_class_member(function) && !is_static_member(function)) {
         throw std::meta::exception(
-            "overrider: a member function must be static", function);
+            "override: a member function must be static", function);
     }
 
-    auto target = extract<overrider>(found[0]);
+    auto target = extract<override>(found[0]);
 
     if (has_identifier(function) && identifier_of(function) == target.name) {
         throw std::meta::exception(
-            "overrider: the overrider has the same name as the method, and may "
+            "override: the overrider has the same name as the method, and may "
             "be called instead of it",
             function);
     }
@@ -401,12 +401,12 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
 
     if (candidates.empty()) {
         throw std::meta::exception(
-            "overrider: cannot find a method with this name", function);
+            "override: cannot find a method with this name", function);
     }
 
     if (!viable) {
         throw std::meta::exception(
-            "overrider: no method accepts the same arguments as the overrider",
+            "override: no method accepts the same arguments as the overrider",
             function);
     }
 
@@ -414,7 +414,7 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
 
     if (!is_invocable_type(guide_type, arguments)) {
         throw std::meta::exception(
-            "overrider: several methods accept the arguments of the overrider "
+            "override: several methods accept the arguments of the overrider "
             "equally well",
             function);
     }
@@ -469,7 +469,7 @@ consteval void append_overrides(
         }
 
         if (!openmethod::detail::can_be_annotated(member) ||
-            !has_annotation(member, ^^overrider)) {
+            !has_annotation(member, ^^override)) {
             continue;
         }
 
@@ -487,7 +487,7 @@ consteval void append_overrides(
         if (extract<std::meta::info>(
                 substitute(^^overridden_method, {argument})) != method) {
             throw std::meta::exception(
-                "overrider: a method declared after the overrider matches it "
+                "override: a method declared after the overrider matches it "
                 "better than the one its call to `next_overrider` uses",
                 member);
         }

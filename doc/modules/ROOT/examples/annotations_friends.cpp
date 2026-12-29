@@ -64,12 +64,12 @@ inline void meet(
 }
 
 // tag::functions[]
-[[=overrider("poke")]]
+[[=override("poke")]]
 void hiss(std::ostream& os, virtual_ptr<Cat> cat) {
     os << cat->name << " hisses";
 }
 
-[[=overrider("poke")]]
+[[=override("poke")]]
 void bark(std::ostream& os, virtual_ptr<Dog> dog) {
     os << dog->name << " barks";
 }
@@ -81,7 +81,7 @@ class Bulldog : public Dog {
 
     int teeth = 42;
 
-    [[=overrider("poke")]]
+    [[=override("poke")]]
     static void show_teeth(std::ostream& os, virtual_ptr<Bulldog> dog) {
         next_overrider(os, dog);
         os << " and shows " << dog->teeth << " teeth";
@@ -91,13 +91,13 @@ class Bulldog : public Dog {
 
 // tag::class[]
 struct meet_overriders {
-    [[=overrider("meet")]]
+    [[=override("meet")]]
     static void ignore(
         std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
         os << a->name << " and " << b->name << " ignore each other";
     }
 
-    [[=overrider("meet")]]
+    [[=override("meet")]]
     static void chase(
         std::ostream& os, virtual_ptr<Dog> dog, virtual_ptr<Cat> cat) {
         os << dog->name << " chases " << cat->name;

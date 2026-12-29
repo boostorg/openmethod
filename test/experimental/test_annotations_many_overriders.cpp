@@ -40,7 +40,7 @@ struct Animal { virtual ~Animal() = default; };
 #define ANIMAL(z, n, unused)                                                   \
     struct BOOST_PP_CAT(Animal, n) : Animal {};                                \
                                                                                \
-    [[=overrider("poke")]]                                                     \
+    [[=override("poke")]]                                                     \
     int BOOST_PP_CAT(poke_, n)(virtual_ptr<BOOST_PP_CAT(Animal, n)>) {         \
         return n;                                                              \
     }

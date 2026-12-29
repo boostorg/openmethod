@@ -38,7 +38,7 @@ struct Dog : Animal {};
     return method_of<>::fn(animal);
 }
 
-[[=overrider("poke")]] std::string poke_animal(virtual_ptr<Animal>) {
+[[=override("poke")]] std::string poke_animal(virtual_ptr<Animal>) {
     return "ignore";
 }
 
@@ -51,7 +51,7 @@ BOOST_OPENMETHOD_OVERRIDE(feed, (virtual_ptr<Dog>), std::string) {
 
 namespace outer {
 
-[[=overrider("poke")]] std::string poke_dog(virtual_ptr<Dog> dog) {
+[[=override("poke")]] std::string poke_dog(virtual_ptr<Dog> dog) {
     return "bark, " + next_overrider(dog);
 }
 
@@ -59,7 +59,7 @@ namespace inner {
 
 struct Bulldog : Dog {};
 
-[[=overrider("poke")]] std::string poke_bulldog(virtual_ptr<Bulldog> dog) {
+[[=override("poke")]] std::string poke_bulldog(virtual_ptr<Bulldog> dog) {
     return "bite, " + next_overrider(dog);
 }
 
@@ -82,7 +82,7 @@ inline std::string water(virtual_ptr<Plant, registry> plant) {
     return method_of<>::fn(plant);
 }
 
-[[=overrider("water")]] std::string water_(virtual_ptr<Rose, registry>) {
+[[=override("water")]] std::string water_(virtual_ptr<Rose, registry>) {
     return "bloom";
 }
 

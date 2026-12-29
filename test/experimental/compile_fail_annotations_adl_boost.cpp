@@ -34,7 +34,7 @@ struct Dog : Animal {};
 
 namespace app {
 
-[[=overrider("poke")]]
+[[=override("poke")]]
 void bark(virtual_ptr<boost::openmethod_test_annotations::Dog>) {}
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);

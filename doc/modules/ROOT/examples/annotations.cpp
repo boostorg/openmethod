@@ -59,38 +59,38 @@ inline void meet(
     method_of<>::fn(os, a, b); // and double drat!
 }
 
-[[=overrider("poke")]]
+[[=override("poke")]]
 void hiss(std::ostream& os, virtual_ptr<Cat> cat) {
     os << cat->name << " hisses";
 }
 
-[[=overrider("poke")]]
+[[=override("poke")]]
 void bark(std::ostream& os, virtual_ptr<Dog> dog) {
     os << dog->name << " barks";
 }
 
-[[=overrider("poke")]]
+[[=override("poke")]]
 void bark_and_bite(std::ostream& os, virtual_ptr<Bulldog> dog) {
     next_overrider(os, dog);
     os << " and bites back";
 }
 
-[[=overrider("meet")]]
+[[=override("meet")]]
 void ignore(std::ostream& os, virtual_ptr<Animal> a, virtual_ptr<Animal> b) {
     os << a->name << " and " << b->name << " ignore each other";
 }
 
-[[=overrider("meet")]]
+[[=override("meet")]]
 void wag_tails(std::ostream& os, virtual_ptr<Dog>, virtual_ptr<Dog>) {
     os << "Both wag tails";
 }
 
-[[=overrider("meet")]]
+[[=override("meet")]]
 void chase(std::ostream& os, virtual_ptr<Dog> dog, virtual_ptr<Cat> cat) {
     os << dog->name << " chases " << cat->name;
 }
 
-[[=overrider("meet")]]
+[[=override("meet")]]
 void run_away(std::ostream& os, virtual_ptr<Cat> cat, virtual_ptr<Dog> dog) {
     os << cat->name << " runs away from " << dog->name;
 }

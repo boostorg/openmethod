@@ -30,7 +30,7 @@ namespace app {
     method_of<>::fn(animal);
 }
 
-[[=overrider("poke")]] void poke(virtual_ptr<Dog>) {}
+[[=override("poke")]] void poke(virtual_ptr<Dog>) {}
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 

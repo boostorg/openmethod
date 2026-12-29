@@ -35,7 +35,7 @@ namespace app {
 }
 
 // int converts to long and to double: neither is better.
-[[=overrider("poke")]] void poke_(virtual_ptr<Dog>, int) {}
+[[=override("poke")]] void poke_(virtual_ptr<Dog>, int) {}
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 

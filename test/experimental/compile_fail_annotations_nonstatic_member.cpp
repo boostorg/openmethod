@@ -28,7 +28,7 @@ struct Animal { virtual ~Animal() = default; };
 }
 
 struct Dog : Animal {
-    [[=overrider("poke")]] void bark(virtual_ptr<Dog>) {}
+    [[=override("poke")]] void bark(virtual_ptr<Dog>) {}
 };
 
 BOOST_OPENMETHOD_FOOTER();
