@@ -3,38 +3,35 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// The overrider has the same name as the method.
-// Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
-// expected-error: the overrider has the same name as the method
+// An overrider that is a non-static member function.
+// Expected diagnostic, as a CMake regex (see CMakeLists.txt).
+// expected-error: a member function must be static
 
 #include <boost/openmethod.hpp>
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
 // Without reflection there is nothing to check; produce the expected
 // diagnostic so the test passes under any configuration.
-#error the overrider has the same name as the method
+#error a member function must be static
 
 #else
 
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };
-struct Dog : Animal {};
-
-namespace app {
 
 [[=method]] inline void poke(virtual_ptr<Animal> animal) {
     method_of<>::fn(animal);
 }
 
-[[=override("poke")]] void poke(virtual_ptr<Dog>) {}
+struct Dog : Animal {
+    [[=override("poke")]] void bark(virtual_ptr<Dog>) {}
+};
 
-BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
-
-} // namespace app
+BOOST_OPENMETHOD_FOOTER();
 
 #endif
 

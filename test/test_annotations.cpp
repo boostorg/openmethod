@@ -8,7 +8,7 @@
 // whole file reduces to one test case that says so.
 
 #include <boost/openmethod.hpp>
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
 #include <boost/openmethod/policies/throw_error_handler.hpp>
 #include <boost/openmethod/policies/vptr_map.hpp>
@@ -29,7 +29,7 @@ BOOST_AUTO_TEST_CASE(reflection_not_supported) {
 #include <vector>
 
 using boost::openmethod::virtual_ptr;
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 
 // Overloaded methods: same arity and other types, another hierarchy, two
 // virtual parameters; an ordinary function of the same name; and overriders in

@@ -7,7 +7,7 @@
 
 // clang-format off
 
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -42,11 +42,11 @@ struct Bulldog : Dog {
 #include <iostream>
 #include <memory>
 
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
 
 using boost::openmethod::virtual_ptr;
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 
 [[=method]]
 inline void poke(std::ostream& os, virtual_ptr<Animal> animal) {

@@ -4,11 +4,11 @@
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // An overrider that two overloaded methods accept equally well.
-// Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
+// Expected diagnostic, as a CMake regex (see CMakeLists.txt).
 // expected-error: several methods accept the arguments of the overrider equally well
 
 #include <boost/openmethod.hpp>
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -18,7 +18,7 @@
 
 #else
 
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };

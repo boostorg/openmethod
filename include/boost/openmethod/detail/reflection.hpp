@@ -315,10 +315,10 @@ consteval auto specialization_named_by_variable(
     return std::meta::info();
 }
 
-// How the scan finds methods declared as annotated functions, which is
-// experimental: experimental/annotations.hpp defines the incomplete types
-// below. Without it, `method_annotation` is incomplete, and the scan does not
-// look at functions: there are thousands of them in the global namespace.
+// How the scan finds methods declared as annotated functions: annotations.hpp
+// defines the incomplete types below. Without it, `method_annotation` is
+// incomplete, and the scan does not look at functions: there are thousands of
+// them in the global namespace.
 //
 // The types of the annotations that mark a function as a method. The second one
 // also specifies the registry.
@@ -338,7 +338,7 @@ consteval auto is_annotated_method(std::meta::info function) -> bool {
     return !std::meta::annotations_of_with_type(function, ^^method_annotation)
                 .empty() ||
         !std::meta::annotations_of_with_type(
-             function, ^^method_registry_annotation)
+            function, ^^method_registry_annotation)
              .empty();
 }
 

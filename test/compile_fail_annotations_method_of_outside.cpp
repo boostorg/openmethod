@@ -4,11 +4,11 @@
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // method_of in a function that is not a method: here, a lambda.
-// Expected diagnostic, as a CMake regex (see ../CMakeLists.txt).
+// Expected diagnostic, as a CMake regex (see CMakeLists.txt).
 // expected-error: method_of: not in a function annotated with
 
 #include <boost/openmethod.hpp>
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -18,7 +18,7 @@
 
 #else
 
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 using boost::openmethod::virtual_ptr;
 
 struct Animal { virtual ~Animal() = default; };

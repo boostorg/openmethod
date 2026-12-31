@@ -5,7 +5,7 @@
 
 // clang-format off
 
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 
 #if !BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -21,11 +21,11 @@ auto main() -> int {
 #include <memory>
 #include <string>
 
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
 
 using boost::openmethod::virtual_ptr;
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 
 // tag::friends[]
 class Animal {

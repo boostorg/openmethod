@@ -3,11 +3,9 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// EXPERIMENTAL: this may change, or go away, in any release.
-//
 // Methods and overriders as annotated functions. It needs C++26 reflection;
 // without it, this header declares nothing. Everything is in namespace
-// `boost::openmethod::experimental::annotations`, except `footer`, which is in
+// `boost::openmethod::annotations`, except `footer`, which is in
 // `boost::openmethod`. In namespace `app`:
 //
 //     [[=method]] inline void poke(virtual_ptr<Animal> animal) {
@@ -82,8 +80,8 @@
 // or a class, declares; it does not look in nested namespaces and classes. Put
 // any of these after the declarations it must find.
 
-#ifndef BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
-#define BOOST_OPENMETHOD_EXPERIMENTAL_ANNOTATIONS_HPP
+#ifndef BOOST_OPENMETHOD_ANNOTATIONS_HPP
+#define BOOST_OPENMETHOD_ANNOTATIONS_HPP
 
 #include <boost/openmethod/core.hpp>
 #include <boost/openmethod/macros.hpp>
@@ -115,7 +113,7 @@ struct detail::method_annotation {
     }
 };
 
-namespace experimental::annotations {
+namespace annotations {
 
 inline constexpr openmethod::detail::method_annotation method{};
 
@@ -584,22 +582,22 @@ auto next_overrider(Args&&... args) -> decltype(auto) {
         template next<&[: Overrider :]>(std::forward<Args>(args)...);
 }
 
-} // namespace experimental::annotations
+} // namespace annotations
 
 // Like every registrar, an object of this class must be static.
 template<detail::reflection_group... Groups>
 struct footer {
-    typename experimental::annotations::detail::footer_classes<
-        typename [: experimental::annotations::detail::method_registries<
+    typename annotations::detail::footer_classes<
+        typename [: annotations::detail::method_registries<
                         Groups...>() :],
         Groups...>::type classes;
-    typename [: experimental::annotations::detail::all_annotated_overrides<
+    typename [: annotations::detail::all_annotated_overrides<
                     Groups...>() :] overriders;
 };
 
 template<std::meta::info Function>
 struct detail::annotated_method {
-    using type = experimental::annotations::detail::function_method<Function>;
+    using type = annotations::detail::function_method<Function>;
 };
 
 } // namespace boost::openmethod

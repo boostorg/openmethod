@@ -9,7 +9,7 @@
 // class template.
 
 #include <boost/openmethod.hpp>
-#include <boost/openmethod/experimental/annotations.hpp>
+#include <boost/openmethod/annotations.hpp>
 #include <boost/openmethod/initialize.hpp>
 
 #define BOOST_TEST_MODULE annotations_friends
@@ -27,7 +27,7 @@ BOOST_AUTO_TEST_CASE(reflection_not_supported) {
 
 // clang-format off
 
-using namespace boost::openmethod::experimental::annotations;
+using namespace boost::openmethod::annotations;
 using boost::openmethod::virtual_ptr;
 
 // A class declares an overrider a friend.
