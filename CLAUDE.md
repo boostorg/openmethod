@@ -124,6 +124,10 @@ The headers in `experimental/` are exempt for as long as the feature is not in t
 their errors need compile-fail tests, in `test/experimental/`, but no entry on the page. Write the
 entries when the feature gets its documentation.
 
+`annotations.hpp` is no longer in `experimental/`, but it has no documentation yet, so the same
+holds: its errors have compile-fail tests, `test/compile_fail_annotations_*.cpp`, and no entry on
+the page. The entries are owed with its documentation.
+
 The tested sources behind the reference's `include:` markers live in
 `doc/modules/ROOT/examples/snippets/`, inside Antora's `examples` family, so that pages can include
 them too (`include::example$snippets/...`). Antora ignores any directory of a module that is not
@@ -906,6 +910,33 @@ release (1.93). The NOTE at the top of `performance.adoc` states all three, so c
   does not list, and the includes do not resolve. Bump `BOOST` and the NOTE together, and run
   `dev/ce_troubleshooting.py --check` once CE offers the release.
 
+### Annotations and macros
+
+`annotations.hpp` (C++26 reflection only, namespace `boost::openmethod::annotations`) declares a
+method as a function annotated with `[[=method]]`, and an overrider as one annotated with
+`[[=override("name")]]`. Both produce the same core `method` and `override` types as the macros,
+so the two styles differ only in how an overrider finds its method, and each can find a method
+declared the other way:
+
+- **An annotated overrider finds a macro method through the alias `BOOST_OPENMETHOD` declares
+  for the method type** - the one the scan of `register_classes` uses. `macro_method` recognizes
+  it by the id class: named `<name>_boost_openmethod`, and declared in the namespace that holds
+  the alias. The suffix is read from `BOOST_OPENMETHOD_ID`, not repeated. The lookup therefore
+  knows a method as either a function or a method type (`method_type`, `method_name` and
+  `accepted_types` take both).
+- **A macro overrider finds an annotated method through
+  `BOOST_OPENMETHOD_DETAIL_UNGUIDED_METHOD`**, what `BOOST_OPENMETHOD_DETAIL_LOCATE_METHOD`
+  derives from when no guide accepts the arguments. `macros.hpp` defines it as the class that
+  reports the error; `annotations.hpp` redefines it to run the reflective lookup first. A macro
+  is expanded where it is used, so the redefinition reaches every overrider that follows the
+  include, and `macros.hpp` needs no reflection of its own. Without `annotations.hpp` the
+  expansion is what it always was.
+
+The guide is tried first, so a macro overrider sees the macro methods by real name lookup -
+using-declarations included - and the annotated ones by the imitation in `find_methods`, which
+cannot see a using-declaration, a using-directive or the members of an inline namespace:
+reflection exposes none of them.
+
 ### Custom RTTI
 When `<typeinfo>` is unavailable or insufficient, use static_rtti or implement custom RTTI. See `doc/modules/ROOT/examples/custom_rtti/` and policies in `include/boost/openmethod/policies/`.
 
@@ -924,6 +955,8 @@ registries*.
 - `include/boost/openmethod/` - Public headers
   - `core.hpp`, `macros.hpp`, `preamble.hpp` - Main headers
   - `initialize.hpp` - Dispatch table construction
+  - `annotations.hpp` - C++26 only: methods and overriders as annotated functions; not in the
+    documentation yet
   - `default_registry.hpp` - Default policy configuration
   - `detail/` - Internal implementation details
   - `policies/` - Policy implementations
