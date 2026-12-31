@@ -65,6 +65,13 @@
 // declared in the same namespace, or names it, as in
 // `override(^^boost::lib, "poke")`.
 //
+// Macros. Both ways of declaring methods and overriders can be used together.
+// `override("poke")` also finds a method declared with `BOOST_OPENMETHOD`, as
+// long as the scan of `register_classes` can see it: in a namespace, not in
+// `std` or `boost`. `BOOST_OPENMETHOD_OVERRIDE` and the other macros that
+// declare overriders also find a method declared as an annotated function, by
+// the lookup described above, if they find none declared with a macro.
+//
 // Friends. An overrider is a function: a class can declare it a friend. The
 // annotation goes on the declaration of the function in its namespace, not on
 // the friend declaration, where it is ignored. An overrider that is declared
@@ -85,6 +92,8 @@
 
 #include <boost/openmethod/core.hpp>
 #include <boost/openmethod/macros.hpp>
+
+#include <boost/preprocessor/stringize.hpp>
 
 #if BOOST_OPENMETHOD_HAS_REFLECTION
 
@@ -140,7 +149,15 @@ consteval auto has_annotation(std::meta::info function, std::meta::info type)
     return !annotations_of_with_type(function, type).empty();
 }
 
-consteval auto method_type(std::meta::info function) -> std::meta::info {
+// The lookup knows a method as the function that declares it or, for a method
+// declared with `BOOST_OPENMETHOD`, as its type: the macro declares no function
+// that can be reflected. `method` is one or the other; the result is the type.
+consteval auto method_type(std::meta::info method) -> std::meta::info {
+    if (is_type(method)) {
+        return method;
+    }
+
+    auto function = method;
     std::vector<std::meta::info> arguments{
         substitute(^^method_id, {std::meta::reflect_constant(function)}),
         type_of(function)};
@@ -198,6 +215,69 @@ consteval auto parameter_types(std::meta::info function)
     return types;
 }
 
+// What `BOOST_OPENMETHOD_ID` appends to the name of a method.
+inline constexpr std::string_view macro_id_suffix =
+    BOOST_PP_STRINGIZE(BOOST_OPENMETHOD_ID());
+
+// `BOOST_OPENMETHOD` declares an alias for the type of the method, and a class
+// that identifies it, named after it. Returns the type of the method if
+// `member` is such an alias, and `scope` declares the class, as it does when
+// the macro is called there. Returns a null reflection otherwise.
+consteval auto macro_method(std::meta::info member, std::meta::info scope)
+    -> std::meta::info {
+    if (!is_type(member) || !is_type_alias(member)) {
+        return {};
+    }
+
+    auto type = dealias(member);
+
+    if (!has_template_arguments(type) ||
+        template_of(type) != ^^openmethod::method) {
+        return {};
+    }
+
+    auto id = template_arguments_of(type)[0];
+
+    if (!has_identifier(id) || !has_parent(id) || parent_of(id) != scope ||
+        !identifier_of(id).ends_with(macro_id_suffix)) {
+        return {};
+    }
+
+    return type;
+}
+
+consteval auto method_name(std::meta::info method) -> std::string_view {
+    if (is_type(method)) {
+        auto name = identifier_of(template_arguments_of(method)[0]);
+        name.remove_suffix(macro_id_suffix.size());
+
+        return name;
+    }
+
+    return has_identifier(method) ? identifier_of(method) : std::string_view();
+}
+
+// The types of the arguments that a method takes: those of its parameters,
+// without the `virtual_` decorators.
+consteval auto accepted_types(std::meta::info method)
+    -> std::vector<std::meta::info> {
+    if (!is_type(method)) {
+        return parameter_types(method);
+    }
+
+    std::vector<std::meta::info> types;
+    auto parameters = parameters_of(template_arguments_of(method)[1]);
+
+    for (auto parameter : parameters) {
+        types.push_back(
+            dealias(
+                substitute(
+                    ^^openmethod::detail::remove_virtual_, {parameter})));
+    }
+
+    return types;
+}
+
 // The methods that the namespaces looked at so far declare. A global namespace
 // can hold thousands of functions: without this, each overrider would go
 // through all of them, and a constant evaluation is only allowed so many
@@ -224,9 +304,13 @@ consteval auto methods_of(method_cache& cache, std::meta::info scope)
     // iterators of a vector cost more than what the loop does.
     for (auto member = members.data(), end = member + members.size();
          member != end; ++member) {
-        if (openmethod::detail::can_be_annotated(*member) &&
-            openmethod::detail::is_annotated_method(*member)) {
-            methods.push_back(*member);
+        if (openmethod::detail::can_be_annotated(*member)) {
+            if (openmethod::detail::is_annotated_method(*member)) {
+                methods.push_back(*member);
+            }
+        } else if (auto method = macro_method(*member, scope);
+                   method != std::meta::info{}) {
+            openmethod::detail::push_unique(methods, method);
         }
     }
 
@@ -239,7 +323,7 @@ consteval void append_methods(
     std::vector<std::meta::info>& methods, std::meta::info scope,
     std::string_view name, method_cache& cache) {
     for (auto method : methods_of(cache, scope)) {
-        if (has_identifier(method) && identifier_of(method) == name) {
+        if (method_name(method) == name) {
             methods.push_back(method);
         }
     }
@@ -325,18 +409,21 @@ consteval void append_associated_namespaces(
     }
 }
 
+// The methods called `name` that a call with `arguments`, made where `from` is
+// declared, can see; or those that `scope` declares, if it is not null.
 consteval auto find_methods(
-    std::meta::info function, override target, method_cache& cache)
+    std::meta::info from, std::meta::info scope, std::string_view name,
+    const std::vector<std::meta::info>& arguments, method_cache& cache)
     -> std::vector<std::meta::info> {
     std::vector<std::meta::info> methods;
 
-    if (target.scope != std::meta::info{}) {
-        append_methods(methods, target.scope, target.name, cache);
+    if (scope != std::meta::info{}) {
+        append_methods(methods, scope, name, cache);
 
         return methods;
     }
 
-    auto scope = function;
+    scope = from;
 
     do {
         scope = parent_of(scope);
@@ -345,30 +432,73 @@ consteval auto find_methods(
         // `std` or `boost` themselves.
         if (is_namespace(scope) &&
             !openmethod::detail::is_excluded_namespace(scope)) {
-            append_methods(methods, scope, target.name, cache);
+            append_methods(methods, scope, name, cache);
         }
     } while (methods.empty() && scope != ^^::);
 
     std::vector<std::meta::info> namespaces;
 
-    for (auto type : parameter_types(function)) {
+    for (auto type : arguments) {
         append_associated_namespaces(namespaces, type);
     }
 
     for (auto associated : namespaces) {
         if (associated != scope) { // else already searched
-            append_methods(methods, associated, target.name, cache);
+            append_methods(methods, associated, name, cache);
         }
     }
 
     return methods;
 }
 
+enum class lookup_status { found, no_method, no_match, ambiguous };
+
+struct lookup_result {
+    lookup_status status;
+    std::meta::info method;
+};
+
+// Among the methods that `find_methods` returns, the one that overload
+// resolution selects for `arguments`.
+consteval auto lookup_method(
+    std::meta::info from, std::meta::info scope, std::string_view name,
+    const std::vector<std::meta::info>& arguments, method_cache& cache)
+    -> lookup_result {
+    std::vector<std::meta::info> candidates;
+    bool viable = false;
+
+    for (auto method : find_methods(from, scope, name, arguments, cache)) {
+        std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
+        args.append_range(accepted_types(method));
+        candidates.push_back(substitute(^^candidate, args));
+        viable = viable || is_invocable_type(candidates.back(), arguments);
+    }
+
+    if (candidates.empty()) {
+        return {lookup_status::no_method, {}};
+    }
+
+    if (!viable) {
+        return {lookup_status::no_match, {}};
+    }
+
+    auto guide_type = substitute(^^guide, candidates);
+
+    if (!is_invocable_type(guide_type, arguments)) {
+        return {lookup_status::ambiguous, {}};
+    }
+
+    return {
+        lookup_status::found,
+        extract<std::meta::info>(
+            template_arguments_of(invoke_result(guide_type, arguments))[0])};
+}
+
 consteval auto locate_method(std::meta::info function, method_cache& cache)
     -> std::meta::info {
-    auto found = annotations_of_with_type(function, ^^override);
+    auto annotations = annotations_of_with_type(function, ^^override);
 
-    if (found.empty()) {
+    if (annotations.empty()) {
         throw std::meta::exception(
             "next_overrider: not in a function annotated with `override`",
             function);
@@ -379,7 +509,7 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
             "override: a member function must be static", function);
     }
 
-    auto target = extract<override>(found[0]);
+    auto target = extract<override>(annotations[0]);
 
     if (has_identifier(function) && identifier_of(function) == target.name) {
         throw std::meta::exception(
@@ -388,40 +518,52 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
             function);
     }
 
-    auto arguments = parameter_types(function);
-    std::vector<std::meta::info> candidates;
-    bool viable = false;
+    auto found = lookup_method(
+        function, target.scope, target.name, parameter_types(function), cache);
 
-    for (auto method : find_methods(function, target, cache)) {
-        std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
-        args.append_range(parameter_types(method));
-        candidates.push_back(substitute(^^candidate, args));
-        viable = viable || is_invocable_type(candidates.back(), arguments);
-    }
-
-    if (candidates.empty()) {
+    switch (found.status) {
+    case lookup_status::no_method:
         throw std::meta::exception(
             "override: cannot find a method with this name", function);
-    }
-
-    if (!viable) {
+    case lookup_status::no_match:
         throw std::meta::exception(
             "override: no method accepts the same arguments as the overrider",
             function);
-    }
-
-    auto guide_type = substitute(^^guide, candidates);
-
-    if (!is_invocable_type(guide_type, arguments)) {
+    case lookup_status::ambiguous:
         throw std::meta::exception(
             "override: several methods accept the arguments of the overrider "
             "equally well",
             function);
+    case lookup_status::found:
+        break;
     }
 
-    return extract<std::meta::info>(
-        template_arguments_of(invoke_result(guide_type, arguments))[0]);
+    return found.method;
 }
+
+// The method that an overrider declared with a macro overrides, when the macro
+// cannot find one declared with `BOOST_OPENMETHOD`. `from` is a declaration in
+// the scope of the overrider, and `signature` a function type that has its
+// parameters. Returns a null reflection if the lookup selects no method.
+consteval auto unguided_method_for(
+    std::meta::info from, std::string_view name, std::meta::info signature)
+    -> std::meta::info {
+    method_cache cache;
+    auto found = lookup_method(
+        from, std::meta::info{}, name, parameters_of(signature), cache);
+
+    return found.status == lookup_status::found ? found.method
+                                                : std::meta::info{};
+}
+
+// `type` is the method, if there is one. `Explain` reports the error otherwise.
+template<std::meta::info Method, class Explain>
+struct unguided_method {
+    using type = function_method<Method>;
+};
+
+template<class Explain>
+struct unguided_method<std::meta::info{}, Explain> : Explain {};
 
 consteval auto locate_method(std::meta::info function) -> std::meta::info {
     method_cache cache;
@@ -604,6 +746,16 @@ struct detail::annotated_method {
 
 #define BOOST_OPENMETHOD_FOOTER(...)                                           \
     BOOST_OPENMETHOD_REGISTER(::boost::openmethod::footer<__VA_ARGS__>)
+
+// From here on, the macros that declare overriders also look for a method
+// declared as an annotated function, when no method declared with
+// `BOOST_OPENMETHOD` accepts the arguments of the overrider.
+#undef BOOST_OPENMETHOD_DETAIL_UNGUIDED_METHOD
+#define BOOST_OPENMETHOD_DETAIL_UNGUIDED_METHOD(ID)                            \
+    ::boost::openmethod::annotations::detail::unguided_method<                 \
+        ::boost::openmethod::annotations::detail::unguided_method_for(         \
+            ^^boost_openmethod_detail_explain_method_aux, #ID, ^^T),           \
+        boost_openmethod_detail_explain_method_aux<T>>
 
 #endif
 
