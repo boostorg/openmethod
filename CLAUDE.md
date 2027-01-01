@@ -937,6 +937,29 @@ using-declarations included - and the annotated ones by the imitation in `find_m
 cannot see a using-declaration, a using-directive or the members of an inline namespace:
 reflection exposes none of them.
 
+**A method must be declared before its overriders, and `annotations.hpp` can only check that
+within one file.** The lookup of an annotated overrider runs where the footer is, when every
+declaration is visible, so it would accept an overrider written above its method - which a macro
+overrider, and `next_overrider`, cannot. `override` records where the annotation is
+(`std::source_location::current()` as a default argument), and `is_declared_after` compares
+that with `source_location_of` the method. Three things shape it, all probed on GCC 16:
+
+- **`source_location_of` gives the last declaration of a function, not the first.** A method
+  declared, then defined below its overriders, would be refused; `is_declared_after` therefore
+  falls back on the order of `members_of`, which is that of first declarations.
+- **That order cannot replace the locations.** A function first declared in a friend declaration
+  takes the position of that declaration, although it is not a member of the namespace until it is
+  declared there - and an overrider that a class befriends is the documented way to give it
+  access.
+- **Do not snapshot `members_of` in the annotation instead.** It is exact across files, and it
+  was tried: each call materializes the whole namespace, about 95 ms per overrider in a global
+  namespace that holds the C library (`test_annotations_many_overriders.cpp` went from 8 s to
+  14 s). A `members_of` call whose arguments are constants is also evaluated where the consteval
+  function that makes it is *defined*, not where that function is called.
+
+`compile_fail_annotations_late_overload.cpp` uses a `#line` directive to stand for a second
+file: it tests the older check, which is what remains when the order cannot be told.
+
 ### Custom RTTI
 When `<typeinfo>` is unavailable or insufficient, use static_rtti or implement custom RTTI. See `doc/modules/ROOT/examples/custom_rtti/` and policies in `include/boost/openmethod/policies/`.
 
