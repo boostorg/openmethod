@@ -937,28 +937,68 @@ using-declarations included - and the annotated ones by the imitation in `find_m
 cannot see a using-declaration, a using-directive or the members of an inline namespace:
 reflection exposes none of them.
 
-**A method must be declared before its overriders, and `annotations.hpp` can only check that
-within one file.** The lookup of an annotated overrider runs where the footer is, when every
-declaration is visible, so it would accept an overrider written above its method - which a macro
-overrider, and `next_overrider`, cannot. `override` records where the annotation is
-(`std::source_location::current()` as a default argument), and `is_declared_after` compares
-that with `source_location_of` the method. Three things shape it, all probed on GCC 16:
+**An annotated overrider sees only the methods that come before it, as a call made there would -
+in whatever namespaces and files they are.** The lookup runs where the registrar is, when every
+declaration is visible, so it has to be told which methods precede the overrider. Each method
+takes a number, `override` notes how many methods have one where the annotation is
+(`methods_before`), and `find_methods` ignores a method with a greater number - also when it
+decides whether an enclosing namespace declares the name, so a method declared later in a nearer
+namespace hides nothing. The lookup then gives the same answer wherever it is made: in the body of
+the overrider, for `next_overrider`, and in every registrar. When it fails, and a lookup without
+the limit succeeds, the error is "the method is not defined before the overrider". A better match
+that comes later is not an error: the overrider binds to the earlier method, as the macros do.
 
-- **`source_location_of` gives the last declaration of a function, not the first.** A method
-  declared, then defined below its overriders, would be refused; `is_declared_after` therefore
-  falls back on the order of `members_of`, which is that of first declarations.
-- **That order cannot replace the locations.** A function first declared in a friend declaration
-  takes the position of that declaration, although it is not a member of the namespace until it is
-  declared there - and an overrider that a class befriends is the documented way to give it
-  access.
-- **Do not snapshot `members_of` in the annotation instead.** It is exact across files, and it
-  was tried: each call materializes the whole namespace, about 95 ms per overrider in a global
-  namespace that holds the C library (`test_annotations_many_overriders.cpp` went from 8 s to
-  14 s). A `members_of` call whose arguments are constants is also evaluated where the consteval
-  function that makes it is *defined*, not where that function is called.
+- **The count is kept by friend injection** (`tick`, `set_tick`, `is_ticked`). A constant
+  evaluation has no state, reflection orders only the members of one namespace, a
+  `source_location` stops at the file, and `define_aggregate`, the state that C++26 sanctions,
+  runs only in a consteval block, which an annotation is not. GCC 16 warns about the technique
+  by default (`-Wsfinae-incomplete`, plus `-Wnon-template-friend`); the header silences both
+  around the two class templates. Boost.PFR ships the same trick (`core14_loophole.hpp`).
+- **Every question needs a specialization of its own**, or `is_ticked<Key, N>` would answer once
+  and for all. The constructors of `override`, and `next_numbered_method`, take a new `Key` from
+  the default template argument `decltype([] {})`, a new closure type at each use; a method uses
+  `method_id<Function>`. One constructor of `override` cannot delegate to the other: the lambda
+  in the delegating call is one type for all.
+- **Only methods tick; an overrider reads the count.** A lookup of `ticked` walks the overloads
+  declared so far. With one tick per annotation, 4,000 annotations took 8 s, quadratically;
+  with one per method, reading the count costs an overrider about 0.2 ms, and 0.4 ms after 200
+  methods.
+- **A bare `[[=method]]` runs nothing.** `method` is an object, and the value of an annotation
+  is `reflect_constant` of the expression: no constructor is called, not even a copy constructor
+  (probed on GCC 16). So a method declared as an annotated function takes its number in its
+  body, where `method_of` is instantiated (`defined_method`), and a declaration without a body
+  does not count (`compile_fail_annotations_method_defined_after_overrider.cpp`). Taking it at
+  the declaration would need a call, `[[=method()]]`. A method that has no number when a lookup
+  reads it takes one there.
+- **`BOOST_OPENMETHOD` takes a number through `BOOST_OPENMETHOD_DETAIL_METHOD_ATTRIBUTES`**:
+  empty in `macros.hpp`, redefined by `annotations.hpp` as an annotation on the alias that the
+  macro declares. A macro method without it was declared before `annotations.hpp` was included,
+  thus before any annotated overrider: its number is 0.
+- **The registrars look each overrider up once.** `append_overrides` used to instantiate
+  `overridden_method<Overrider>` for every overrider, to compare its answer with the one
+  `next_overrider` had used in the body, and each instantiation walked the namespaces on its
+  own: about 90 ms per overrider in a global namespace that holds the C library. The answer now
+  depends on the overrider alone, so the comparison is gone. `test_annotations_many_overriders.cpp`
+  compiles in about 4.5 s instead of 9.3 s; with 256 overriders, 6.5 s instead of 28 s, and 1 GB
+  instead of 6.
+- **`methods_when<Scope, Count>` shares one scan of a namespace** between the bodies of all the
+  overriders that have `Count` methods before them, which is what `next_overrider` costs: it
+  adds about 5 ms per overrider, where each used to scan for itself. It is instantiated after
+  one of them, so it holds every method they can see; what it holds beyond that has a number
+  above `Count`. The registrars scan for themselves: one scan serves every count.
+- **Do not snapshot `members_of` in the annotation instead.** It was tried: each call
+  materializes the whole namespace, 95 ms per overrider, and it cannot cover the namespaces that
+  ADL adds, which the annotation does not know - it is evaluated before the function it is on is
+  declared, and is not told which function that is. A `members_of` call whose arguments are
+  constants is also evaluated where the consteval function that makes it is *defined*, not where
+  that function is called.
 
-`compile_fail_annotations_late_overload.cpp` uses a `#line` directive to stand for a second
-file: it tests the older check, which is what remains when the order cannot be told.
+`test_annotations_order.cpp` and `compile_fail_annotations_order.cpp` include the same headers in
+the two orders. The lookup still differs from a real call in one way: the namespaces that ADL adds
+for a class depend on whether the class is complete where the lookup is made. A macro overrider
+of an annotated method is not concerned by any of this: `unguided_method_for` looks where the
+macro is called, without a limit, so a declaration of the method is enough for it. Nothing here
+was tried with modules, or with annotated declarations in a precompiled header.
 
 ### Custom RTTI
 When `<typeinfo>` is unavailable or insufficient, use static_rtti or implement custom RTTI. See `doc/modules/ROOT/examples/custom_rtti/` and policies in `include/boost/openmethod/policies/`.
