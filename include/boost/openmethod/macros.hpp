@@ -77,11 +77,6 @@ inline constexpr bool method_not_found = false;
 
 #define BOOST_OPENMETHOD_GENSYM BOOST_PP_CAT(openmethod_gensym_, __COUNTER__)
 
-// What BOOST_OPENMETHOD puts on the alias that it declares for the type of the
-// method: nothing. annotations.hpp redefines this macro, to number the methods
-// in the order of their declarations.
-#define BOOST_OPENMETHOD_DETAIL_METHOD_ATTRIBUTES
-
 //! Create a registrar object.
 //!
 //! Creates a registrar for a type, i.e. a static object of that type with a
@@ -247,7 +242,7 @@ inline constexpr bool method_not_found = false;
 //! @see [Headers and Implementation Files](xref:ROOT:headers.adoc)
 #define BOOST_OPENMETHOD(ID, PARAMETERS, ...)                                  \
     struct BOOST_OPENMETHOD_ID(ID);                                            \
-    using BOOST_OPENMETHOD_GENSYM BOOST_OPENMETHOD_DETAIL_METHOD_ATTRIBUTES =  \
+    using BOOST_OPENMETHOD_GENSYM =                                            \
         BOOST_OPENMETHOD_TYPE(ID, PARAMETERS, __VA_ARGS__);                    \
     template<typename... ForwarderParameters>                                  \
     typename ::boost::openmethod::detail::enable_forwarder<                    \

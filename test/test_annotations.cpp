@@ -296,10 +296,6 @@ struct Dog : Animal {};
     return method_of<>::fn(animal);
 }
 
-[[=method]] inline std::string bark(int i, virtual_ptr<Animal> animal) {
-    return method_of<>::fn(i, animal);
-}
-
 namespace enclosing {
 
 // Not a method: it hides nothing.
@@ -312,6 +308,10 @@ namespace inner {
 
 } // namespace inner
 } // namespace enclosing
+
+[[=method]] inline std::string bark(int i, virtual_ptr<Animal> animal) {
+    return method_of<>::fn(i, animal);
+}
 
 namespace enclosing::inner {
 
@@ -340,146 +340,6 @@ BOOST_AUTO_TEST_CASE(enclosing_namespaces) {
 }
 
 } // namespace lookup
-
-// As in a call, an overrider sees only the methods that come before it.
-namespace declaration_order {
-
-struct Animal {
-    virtual ~Animal() = default;
-};
-
-struct Dog : Animal {};
-
-struct Plant {
-    virtual ~Plant() = default;
-
-    // Declared first as a friend, before the method: what counts is where
-    // the annotation is.
-    friend std::string poke_(virtual_ptr<Plant>);
-};
-
-struct Rose : Plant {};
-
-[[=method]] inline std::string poke(virtual_ptr<Animal> animal) {
-    return method_of<>::fn(animal);
-}
-
-[[=override("poke")]] std::string poke_(virtual_ptr<Animal>) {
-    return "noise";
-}
-
-// The method for `Dog`, below, matches this overrider better. It comes after
-// it: the overrider does not see it, here or where it is registered.
-[[=override("poke")]] std::string poke_(virtual_ptr<Dog> dog) {
-    return "bark, " + next_overrider(dog);
-}
-
-[[=method]] inline std::string poke(virtual_ptr<Plant> plant) {
-    return method_of<>::fn(plant);
-}
-
-[[=override("poke")]] std::string poke_(virtual_ptr<Rose>) {
-    return "prick";
-}
-
-[[=override("poke")]] std::string poke_(virtual_ptr<Plant>) {
-    return "rustle";
-}
-
-[[=method]] inline std::string poke(virtual_ptr<Dog> dog) {
-    return method_of<>::fn(dog);
-}
-
-[[=override("poke")]] std::string poke_dog(virtual_ptr<Dog>) {
-    return "woof";
-}
-
-BOOST_OPENMETHOD_REGISTER(register_overriders<^^declaration_order>);
-BOOST_OPENMETHOD_CLASSES(Animal, Dog, Plant, Rose);
-
-BOOST_AUTO_TEST_CASE(methods_before_overriders) {
-    boost::openmethod::initialize();
-
-    Dog dog;
-    Animal& animal = dog;
-    Plant plant;
-    Rose rose;
-
-    BOOST_TEST(poke(animal) == "bark, noise");
-    BOOST_TEST(poke(virtual_ptr<Dog>(dog)) == "woof");
-    BOOST_TEST(poke(plant) == "rustle");
-    BOOST_TEST(poke(rose) == "prick");
-}
-
-} // namespace declaration_order
-
-// A method declared later in a nearer namespace hides nothing from an
-// overrider that comes before it, and an overrider counts from its annotation,
-// not from its body.
-namespace nearer_method {
-
-// In a namespace of their own: the lookup does not find `poke` through them.
-namespace types {
-
-struct Animal {
-    virtual ~Animal() = default;
-};
-
-struct Dog : Animal {};
-struct Cat : Animal {};
-
-} // namespace types
-
-[[=method]] inline std::string poke(virtual_ptr<types::Animal> animal) {
-    return method_of<>::fn(animal);
-}
-
-[[=override("poke")]] std::string poke_(virtual_ptr<types::Animal>) {
-    return "noise";
-}
-
-namespace app {
-namespace inner {
-
-[[=override("poke")]] std::string poke_(virtual_ptr<types::Dog> dog);
-
-} // namespace inner
-
-// From here on, a call to `poke` made in `app` finds this method only.
-[[=method]] inline std::string poke(virtual_ptr<types::Cat> cat) {
-    return method_of<>::fn(cat);
-}
-
-namespace inner {
-
-std::string poke_(virtual_ptr<types::Dog> dog) {
-    return "bark, " + next_overrider(dog);
-}
-
-[[=override("poke")]] std::string poke_(virtual_ptr<types::Cat>) {
-    return "meow";
-}
-
-BOOST_OPENMETHOD_REGISTER(register_overriders<^^inner>);
-
-} // namespace inner
-} // namespace app
-
-BOOST_OPENMETHOD_REGISTER(register_overriders<^^nearer_method>);
-BOOST_OPENMETHOD_CLASSES(types::Animal, types::Dog, types::Cat);
-
-BOOST_AUTO_TEST_CASE(method_declared_later_in_a_nearer_namespace) {
-    boost::openmethod::initialize();
-
-    types::Dog dog;
-    types::Cat cat;
-
-    BOOST_TEST(poke(dog) == "bark, noise");
-    BOOST_TEST(poke(cat) == "noise");
-    BOOST_TEST(app::poke(cat) == "meow");
-}
-
-} // namespace nearer_method
 
 // A method in an inner namespace hides those of the same name further out: the
 // outer `poke` would be ambiguous with the inner one.

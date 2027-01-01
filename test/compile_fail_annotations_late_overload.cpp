@@ -3,9 +3,10 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// An overrider that comes before its method.
+// A better overload, declared after an overrider that calls
+// next_overrider.
 // Expected diagnostic, as a CMake regex (see CMakeLists.txt).
-// expected-error: the method is not defined before the overrider
+// expected-error: a method declared after the overrider matches it better
 
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/annotations.hpp>
@@ -14,7 +15,7 @@
 
 // Without reflection there is nothing to check; produce the expected
 // diagnostic so the test passes under any configuration.
-#error the method is not defined before the overrider
+#error a method declared after the overrider matches it better
 
 #else
 
@@ -26,11 +27,16 @@ struct Dog : Animal {};
 
 namespace app {
 
-[[=override("poke")]] void poke_dog(virtual_ptr<Dog>) {
+[[=method]] inline void poke(virtual_ptr<Animal> animal, long i) {
+    method_of<>::fn(animal, i);
 }
 
-[[=method]] inline void poke(virtual_ptr<Animal> animal) {
-    method_of<>::fn(animal);
+[[=override("poke")]] void poke_(virtual_ptr<Dog> dog, int i) {
+    next_overrider(dog, i);
+}
+
+[[=method]] inline void poke(virtual_ptr<Animal> animal, int i) {
+    method_of<>::fn(animal, i);
 }
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);

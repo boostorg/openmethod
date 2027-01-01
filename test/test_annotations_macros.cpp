@@ -216,38 +216,6 @@ BOOST_OPENMETHOD_OVERRIDE(
 
 } // namespace mixed
 
-// -----------------------------------------------------------------------------
-// An annotated overrider sees only the methods that come before it, whichever
-// way they are declared.
-
-namespace ordered {
-
-BOOST_OPENMETHOD(greet, (virtual_ptr<Animal>), std::string);
-
-[[=override("greet")]] std::string greet_dog(virtual_ptr<Dog>) {
-    return "woof";
-}
-
-// This method matches the overrider above better, but comes after it.
-BOOST_OPENMETHOD(greet, (virtual_ptr<Dog>), std::string);
-
-[[=override("greet")]] std::string greet_dog_again(virtual_ptr<Dog>) {
-    return "grr";
-}
-
-// A call to `greet` with a `Dog` is ambiguous.
-inline std::string greet_animal(Animal& animal) {
-    return BOOST_OPENMETHOD_TYPE(
-        greet, (virtual_ptr<Animal>), std::string)::fn(animal);
-}
-
-inline std::string greet_dog(Dog& dog) {
-    return BOOST_OPENMETHOD_TYPE(
-        greet, (virtual_ptr<Dog>), std::string)::fn(dog);
-}
-
-} // namespace ordered
-
 BOOST_OPENMETHOD_FOOTER();
 
 BOOST_AUTO_TEST_CASE(annotated_overriders_of_macro_methods) {
@@ -301,15 +269,6 @@ BOOST_AUTO_TEST_CASE(methods_of_both_kinds_with_the_same_name) {
 
     BOOST_TEST(mixed::greet(dog) == "woof");
     BOOST_TEST(mixed::greet(dog, dog) == "sniff");
-}
-
-BOOST_AUTO_TEST_CASE(macro_methods_before_annotated_overriders) {
-    boost::openmethod::initialize();
-
-    Dog dog;
-
-    BOOST_TEST(ordered::greet_animal(dog) == "woof");
-    BOOST_TEST(ordered::greet_dog(dog) == "grr");
 }
 
 #endif
