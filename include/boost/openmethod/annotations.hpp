@@ -53,11 +53,13 @@
 // types of its parameters (ADL). `override(^^ns, "poke")` looks in namespace
 // `ns` only. The parameters of the overrider then select the overload.
 //
-// As for a call, the method must be declared before the overrider. It is an
-// error if it is declared after it in the same file. The order of declarations
-// in different files cannot be told: an overrider in a header included before
-// the one that declares the method is accepted, unless it calls
-// `next_overrider`.
+// As in a call, the lookup only sees the methods that come before the
+// overrider, in whatever files and namespaces they are. A method declared as an
+// annotated function counts from its definition: a declaration without a body
+// is not enough. One declared with `BOOST_OPENMETHOD` counts from the macro. It
+// is an error if only a method that comes after the overrider matches it. A
+// method that comes after it, and matches it better than an earlier one, is
+// not seen: the overrider is for the earlier one.
 //
 // An overrider cannot have the same name as the method: overload resolution
 // could select it in a call `poke(dog)`, and there would be no dispatch.
@@ -76,7 +78,9 @@
 // long as the scan of `register_classes` can see it: in a namespace, not in
 // `std` or `boost`. `BOOST_OPENMETHOD_OVERRIDE` and the other macros that
 // declare overriders also find a method declared as an annotated function, by
-// the lookup described above, if they find none declared with a macro.
+// the lookup described above, if they find none declared with a macro. They
+// look where the macro is called, and see the methods declared before it: for
+// them, a declaration without a body is enough.
 //
 // Friends. An overrider is a function: a class can declare it a friend. The
 // annotation goes on the declaration of the function in its namespace, not on
@@ -103,9 +107,8 @@
 
 #if BOOST_OPENMETHOD_HAS_REFLECTION
 
-#include <cstdint>
+#include <cstddef>
 #include <meta>
-#include <source_location>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -134,26 +137,104 @@ namespace annotations {
 
 inline constexpr openmethod::detail::method_annotation method{};
 
+namespace detail {
+
+// A count of the methods met so far in the translation unit. Each method takes
+// a number, and each overrider notes how many methods come before it: it sees
+// only those, in whatever namespaces and files they are. Reflection has no
+// answer to that question: a namespace lists its members in the order of their
+// declarations, but the members of two namespaces have no order, and a source
+// location stops at the file.
+//
+// A count is a state, which a constant evaluation cannot keep. It is kept by
+// the compiler: tick `N` is set by instantiating `set_tick<N>`, which defines
+// the function that `tick<N>` declares as a friend, and a requires-expression
+// tells whether that function is defined yet. GCC has a warning for each half
+// of the trick.
+#ifdef BOOST_GCC
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wnon-template-friend"
+#pragma GCC diagnostic ignored "-Wsfinae-incomplete"
+#endif
+
+template<std::size_t N>
+struct tick {
+    friend consteval auto ticked(tick);
+};
+
+template<std::size_t N>
+struct set_tick {
+    friend consteval auto ticked(tick<N>) {
+        return true;
+    }
+};
+
+#ifdef BOOST_GCC
+#pragma GCC diagnostic pop
+#endif
+
+// The answer changes as the translation unit goes, and a specialization is
+// instantiated only once: each question needs one of its own. `Key` is a type
+// that no other question uses.
+template<class Key, std::size_t N>
+inline constexpr bool is_ticked = requires { ticked(tick<N>{}); };
+
+// The first tick that is not set, given that those below `Low` are set, and
+// that `High` is not.
+template<class Key, std::size_t Low, std::size_t High>
+consteval auto first_unset_between() -> std::size_t {
+    if constexpr (Low == High) {
+        return Low;
+    } else if constexpr (is_ticked<Key, Low + (High - Low) / 2>) {
+        return first_unset_between<Key, Low + (High - Low) / 2 + 1, High>();
+    } else {
+        return first_unset_between<Key, Low, Low + (High - Low) / 2>();
+    }
+}
+
+// The first tick that is not set, given that those below `Low` are set.
+template<class Key, std::size_t Low = 0, std::size_t High = 16>
+consteval auto first_unset() -> std::size_t {
+    if constexpr (is_ticked<Key, High - 1>) {
+        return first_unset<Key, High, 2 * High>();
+    } else {
+        return first_unset_between<Key, Low, High - 1>();
+    }
+}
+
+// How many methods have taken a number, where this is instantiated.
+template<class Key>
+inline constexpr std::size_t methods_so_far = first_unset<Key>();
+
+template<std::size_t N>
+inline constexpr std::size_t taken_tick = (void(set_tick<N>()), N + 1);
+
+// The number that a method takes, where this is instantiated: one for the
+// first method. It is the same wherever it is read afterwards.
+template<class Key>
+inline constexpr std::size_t method_number = taken_tick<first_unset<Key>()>;
+
+} // namespace detail
+
 struct override {
     std::meta::info scope; // null: look the name up
     const char* name;
-    // Where the annotation is.
-    const char* file;
-    std::uint_least32_t line;
-    std::uint_least32_t column;
+    // How many methods come before the annotation.
+    std::size_t methods_before;
 
-    consteval explicit override(
-        std::string_view name,
-        std::source_location where = std::source_location::current()) :
-        override(std::meta::info{}, name, where) {
+    // `Tag` is a new type each time: the key of `detail::methods_so_far`. One
+    // constructor cannot call the other, which would use the same tag each
+    // time.
+    template<class Tag = decltype([] {})>
+    consteval explicit override(std::string_view name) :
+        scope(), name(std::define_static_string(name)),
+        methods_before(detail::methods_so_far<Tag>) {
     }
 
-    consteval override(
-        std::meta::info scope, std::string_view name,
-        std::source_location where = std::source_location::current()) :
+    template<class Tag = decltype([] {})>
+    consteval override(std::meta::info scope, std::string_view name) :
         scope(scope), name(std::define_static_string(name)),
-        file(std::define_static_string(std::string_view(where.file_name()))),
-        line(where.line()), column(where.column()) {
+        methods_before(detail::methods_so_far<Tag>) {
     }
 };
 
@@ -161,6 +242,17 @@ namespace detail {
 
 template<std::meta::info Function>
 struct method_id;
+
+// What `BOOST_OPENMETHOD` annotates the method with, once this header is
+// included: its number.
+struct numbered_method {
+    std::size_t number;
+};
+
+template<class Tag = decltype([] {})>
+consteval auto next_numbered_method() -> numbered_method {
+    return {method_number<Tag>};
+}
 
 consteval auto has_annotation(std::meta::info function, std::meta::info type)
     -> bool {
@@ -202,6 +294,23 @@ consteval auto check_method(std::meta::info function) -> std::meta::info {
             "method_of: not in a function annotated with `method`",
             function);
     }
+
+    return function;
+}
+
+// The number of a method declared as an annotated function. Nothing runs where
+// a function is annotated with `method`, which is an object. The method takes
+// its number where this is first called: in the body of the function, which
+// uses `method_of`.
+consteval auto number_of(std::meta::info function) -> std::size_t {
+    auto id = substitute(^^method_id, {std::meta::reflect_constant(function)});
+
+    return extract<std::size_t>(substitute(^^method_number, {id}));
+}
+
+consteval auto defined_method(std::meta::info function) -> std::meta::info {
+    check_method(function);
+    (void)number_of(function);
 
     return function;
 }
@@ -296,30 +405,12 @@ consteval auto accepted_types(std::meta::info method)
     return types;
 }
 
-// The methods that the namespaces looked at so far declare. A global namespace
-// can hold thousands of functions: without this, each overrider would go
-// through all of them, and a constant evaluation is only allowed so many
-// operations.
-struct namespace_methods {
-    std::meta::info scope;
-    std::vector<std::meta::info> methods;
-    // For each method, the member that declares it: the function, or the
-    // first alias that the macro declares.
-    std::vector<std::meta::info> declarations;
-};
-
-using method_cache = std::vector<namespace_methods>;
-
-consteval auto methods_of(method_cache& cache, std::meta::info scope)
+// The methods that a scope declares, in pairs: the method, then the member
+// that declares it, which is the function, or the first alias that the macro
+// declares.
+consteval auto scan_methods(std::meta::info scope)
     -> std::vector<std::meta::info> {
-    for (const auto& seen : cache) {
-        if (seen.scope == scope) {
-            return seen.methods;
-        }
-    }
-
     std::vector<std::meta::info> methods;
-    std::vector<std::meta::info> declarations;
     auto members = members_of(scope, std::meta::access_context::unchecked());
 
     // A loop on a pointer: this is evaluated at compile time, where the
@@ -329,80 +420,142 @@ consteval auto methods_of(method_cache& cache, std::meta::info scope)
         if (openmethod::detail::can_be_annotated(*member)) {
             if (openmethod::detail::is_annotated_method(*member)) {
                 methods.push_back(*member);
-                declarations.push_back(*member);
+                methods.push_back(*member);
             }
         } else if (auto method = macro_method(*member, scope);
-                   method != std::meta::info{} &&
-                   !openmethod::detail::contains(methods, method)) {
-            methods.push_back(method);
-            declarations.push_back(*member);
+                   method != std::meta::info{}) {
+            bool seen = false;
+
+            for (std::size_t i = 0; i != methods.size(); i += 2) {
+                seen = seen || methods[i] == method;
+            }
+
+            if (!seen) {
+                methods.push_back(method);
+                methods.push_back(*member);
+            }
         }
     }
-
-    cache.push_back({scope, methods, declarations});
 
     return methods;
 }
 
-// True if `method` is declared after the annotation of `overrider`, which is
-// `target`. False if it is declared before it, and also if that cannot be
-// told: the two are compared only if they are in the same file.
-consteval auto is_declared_after(
-    std::meta::info method, std::meta::info overrider, const override& target,
-    method_cache& cache) -> bool {
-    auto declaration = method;
+struct method_list {
+    const std::meta::info* data;
+    std::size_t size;
+};
 
-    if (is_type(method)) {
-        auto scope = parent_of(template_arguments_of(method)[0]);
-        methods_of(cache, scope);
+consteval auto scanned_methods(std::meta::info scope) -> method_list {
+    auto methods = std::define_static_array(scan_methods(scope));
 
-        for (const auto& seen : cache) {
-            for (std::size_t i = 0; i != seen.methods.size(); ++i) {
-                if (seen.scope == scope && seen.methods[i] == method) {
-                    declaration = seen.declarations[i];
-                }
-            }
-        }
-    }
-
-    auto where = source_location_of(declaration);
-
-    if (std::string_view(where.file_name()) != target.file) {
-        return false;
-    }
-
-    if (where.line() != target.line ? where.line() < target.line
-                                    : where.column() <= target.column) {
-        return false;
-    }
-
-    // The location is that of the last declaration of the method. It may be
-    // declared before the overrider as well. The members of a namespace come
-    // in the order of their first declaration.
-    if (parent_of(declaration) != parent_of(overrider)) {
-        return true;
-    }
-
-    for (auto member : members_of(
-             parent_of(overrider), std::meta::access_context::unchecked())) {
-        if (member == declaration) {
-            return false;
-        }
-
-        if (member == overrider) {
-            return true;
-        }
-    }
-
-    return true;
+    return {methods.data(), methods.size()};
 }
 
+// The methods of `Scope`, scanned once for all the overriders that have `Count`
+// methods before them: for the lookups made in the bodies of the overriders,
+// which have no cache to share. It is instantiated after such an overrider, so
+// it has all the methods that one of them can see. It may have more, which
+// they ignore, as their numbers are greater than `Count`.
+template<std::meta::info Scope, std::size_t Count>
+inline constexpr method_list methods_when = scanned_methods(Scope);
+
+// The methods that a scope declares. A global namespace can hold thousands of
+// functions: without a cache, each overrider would go through all of them,
+// and a constant evaluation is only allowed so many operations.
+struct scope_methods {
+    std::meta::info scope;
+    std::vector<std::meta::info> methods;
+    std::vector<std::meta::info> declarations;
+    // The number of each method, once a lookup has asked: see `number_of`.
+    std::vector<std::size_t> numbers;
+};
+
+struct method_cache {
+    std::vector<scope_methods> scopes;
+    // True for a lookup on behalf of one overrider: take the methods from
+    // `methods_when`, instead of scanning the scopes.
+    bool one_overrider = false;
+};
+
+inline constexpr std::size_t unknown_number = std::size_t(-1);
+
+// The lookup sees the methods with a number up to its limit. This one is for
+// all the methods.
+inline constexpr std::size_t no_limit = std::size_t(-1);
+
+// The index in `cache.scopes` of the methods of `scope`.
+consteval auto methods_of(
+    method_cache& cache, std::meta::info scope, std::size_t limit)
+    -> std::size_t {
+    for (std::size_t i = 0; i != cache.scopes.size(); ++i) {
+        if (cache.scopes[i].scope == scope) {
+            return i;
+        }
+    }
+
+    std::vector<std::meta::info> pairs;
+
+    if (cache.one_overrider && limit != no_limit) {
+        std::vector<std::meta::info> arguments{
+            std::meta::reflect_constant(scope),
+            std::meta::reflect_constant(limit)};
+        auto shared =
+            extract<method_list>(substitute(^^methods_when, arguments));
+        pairs.assign(shared.data, shared.data + shared.size);
+    } else {
+        pairs = scan_methods(scope);
+    }
+
+    scope_methods found{scope, {}, {}, {}};
+
+    for (std::size_t i = 0; i != pairs.size(); i += 2) {
+        found.methods.push_back(pairs[i]);
+        found.declarations.push_back(pairs[i + 1]);
+        found.numbers.push_back(unknown_number);
+    }
+
+    cache.scopes.push_back(found);
+
+    return cache.scopes.size() - 1;
+}
+
+// The number of the method at index `i`.
+consteval auto number_of(scope_methods& found, std::size_t i) -> std::size_t {
+    if (found.numbers[i] != unknown_number) {
+        return found.numbers[i];
+    }
+
+    std::size_t number = 0;
+
+    if (is_type(found.methods[i])) {
+        // Declared with `BOOST_OPENMETHOD`. No annotation: the macro was
+        // called before this header was included, thus before any overrider.
+        auto annotations =
+            annotations_of_with_type(found.declarations[i], ^^numbered_method);
+
+        if (!annotations.empty()) {
+            number = extract<numbered_method>(annotations[0]).number;
+        }
+    } else {
+        // If the function has no body yet, the method takes its number here.
+        number = number_of(found.methods[i]);
+    }
+
+    found.numbers[i] = number;
+
+    return number;
+}
+
+// Append the methods of `scope` called `name`, with a number up to `limit`.
 consteval void append_methods(
     std::vector<std::meta::info>& methods, std::meta::info scope,
-    std::string_view name, method_cache& cache) {
-    for (auto method : methods_of(cache, scope)) {
-        if (method_name(method) == name) {
-            methods.push_back(method);
+    std::string_view name, std::size_t limit, method_cache& cache) {
+    auto& found = cache.scopes[methods_of(cache, scope, limit)];
+
+    for (std::size_t i = 0; i != found.methods.size(); ++i) {
+        if (method_name(found.methods[i]) == name &&
+            (limit == no_limit || number_of(found, i) <= limit)) {
+            methods.push_back(found.methods[i]);
         }
     }
 }
@@ -488,15 +641,17 @@ consteval void append_associated_namespaces(
 }
 
 // The methods called `name` that a call with `arguments`, made where `from` is
-// declared, can see; or those that `scope` declares, if it is not null.
+// declared, can see; or those that `scope` declares, if it is not null. Only
+// the methods with a number up to `limit`: a namespace that declares the
+// others is searched as if it did not.
 consteval auto find_methods(
     std::meta::info from, std::meta::info scope, std::string_view name,
-    const std::vector<std::meta::info>& arguments, method_cache& cache)
-    -> std::vector<std::meta::info> {
+    const std::vector<std::meta::info>& arguments, std::size_t limit,
+    method_cache& cache) -> std::vector<std::meta::info> {
     std::vector<std::meta::info> methods;
 
     if (scope != std::meta::info{}) {
-        append_methods(methods, scope, name, cache);
+        append_methods(methods, scope, name, limit, cache);
 
         return methods;
     }
@@ -510,7 +665,7 @@ consteval auto find_methods(
         // `std` or `boost` themselves.
         if (is_namespace(scope) &&
             !openmethod::detail::is_excluded_namespace(scope)) {
-            append_methods(methods, scope, name, cache);
+            append_methods(methods, scope, name, limit, cache);
         }
     } while (methods.empty() && scope != ^^::);
 
@@ -522,7 +677,7 @@ consteval auto find_methods(
 
     for (auto associated : namespaces) {
         if (associated != scope) { // else already searched
-            append_methods(methods, associated, name, cache);
+            append_methods(methods, associated, name, limit, cache);
         }
     }
 
@@ -540,12 +695,13 @@ struct lookup_result {
 // resolution selects for `arguments`.
 consteval auto lookup_method(
     std::meta::info from, std::meta::info scope, std::string_view name,
-    const std::vector<std::meta::info>& arguments, method_cache& cache)
-    -> lookup_result {
+    const std::vector<std::meta::info>& arguments, std::size_t limit,
+    method_cache& cache) -> lookup_result {
     std::vector<std::meta::info> candidates;
     bool viable = false;
+    auto methods = find_methods(from, scope, name, arguments, limit, cache);
 
-    for (auto method : find_methods(from, scope, name, arguments, cache)) {
+    for (auto method : methods) {
         std::vector<std::meta::info> args{std::meta::reflect_constant(method)};
         args.append_range(accepted_types(method));
         candidates.push_back(substitute(^^candidate, args));
@@ -596,8 +752,28 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
             function);
     }
 
+    // Only the methods that come before the overrider, as in a call made where
+    // it is declared. The answer is thus the same wherever the question is
+    // asked: in the body of the overrider, for `next_overrider`, and in each
+    // registrar that finds it.
+    auto arguments = parameter_types(function);
     auto found = lookup_method(
-        function, target.scope, target.name, parameter_types(function), cache);
+        function, target.scope, target.name, arguments, target.methods_before,
+        cache);
+
+    if (found.status != lookup_status::found) {
+        // Is it that the method comes after the overrider? Look again, at all
+        // the methods declared so far.
+        method_cache all;
+
+        if (lookup_method(
+                function, target.scope, target.name, arguments, no_limit, all)
+                .status == lookup_status::found) {
+            throw std::meta::exception(
+                "override: the method is not defined before the overrider",
+                function);
+        }
+    }
 
     switch (found.status) {
     case lookup_status::no_method:
@@ -616,11 +792,6 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
         break;
     }
 
-    if (is_declared_after(found.method, function, target, cache)) {
-        throw std::meta::exception(
-            "override: the method is declared after the overrider", function);
-    }
-
     return found.method;
 }
 
@@ -632,8 +803,11 @@ consteval auto unguided_method_for(
     std::meta::info from, std::string_view name, std::meta::info signature)
     -> std::meta::info {
     method_cache cache;
+    // The lookup is made where the overrider is: it can see no method that
+    // comes after it.
     auto found = lookup_method(
-        from, std::meta::info{}, name, parameters_of(signature), cache);
+        from, std::meta::info{}, name, parameters_of(signature), no_limit,
+        cache);
 
     return found.status == lookup_status::found ? found.method
                                                 : std::meta::info{};
@@ -650,19 +824,20 @@ struct unguided_method<std::meta::info{}, Explain> : Explain {};
 
 consteval auto locate_method(std::meta::info function) -> std::meta::info {
     method_cache cache;
+    cache.one_overrider = true;
 
     return locate_method(function, cache);
 }
 
-// The answer is computed once per overrider, where it is first needed: in its
-// body, if it calls `next_overrider`. `append_overrides` asks again, and
-// refuses an answer that has changed.
+// For `next_overrider`, which needs the method in the body of the overrider.
+// The registrars use `locate_method` with a cache of their own instead, which
+// gives the same answer.
 template<std::meta::info Overrider>
 inline constexpr std::meta::info overridden_method = locate_method(Overrider);
 
-template<std::meta::info Overrider>
-using annotated_override = typename function_method<
-    overridden_method<Overrider>>::template override<&[: Overrider :]>;
+template<std::meta::info Overrider, std::meta::info Method>
+using annotated_override =
+    typename function_method<Method>::template override<&[: Overrider :]>;
 
 // If `registries` is not empty, append only the overriders of the methods in
 // these registries.
@@ -698,8 +873,6 @@ consteval void append_overrides(
             continue;
         }
 
-        auto argument = std::meta::reflect_constant(member);
-
         auto method = locate_method(member, cache);
 
         // A method's third template argument is its registry.
@@ -709,15 +882,10 @@ consteval void append_overrides(
             continue;
         }
 
-        if (extract<std::meta::info>(
-                substitute(^^overridden_method, {argument})) != method) {
-            throw std::meta::exception(
-                "override: a method declared after the overrider matches it "
-                "better than the one its call to `next_overrider` uses",
-                member);
-        }
-
-        registrars.push_back(substitute(^^annotated_override, {argument}));
+        std::vector<std::meta::info> arguments{
+            std::meta::reflect_constant(member),
+            std::meta::reflect_constant(method)};
+        registrars.push_back(substitute(^^annotated_override, arguments));
     }
 }
 
@@ -789,7 +957,7 @@ struct footer_classes<mp11::mp_list<Registries...>, Groups...> {
 // function.
 template<
     std::meta::info Function = std::meta::access_context::current().scope()>
-using method_of = detail::function_method<detail::check_method(Function)>;
+using method_of = detail::function_method<detail::defined_method(Function)>;
 
 // Like every registrar, an object of this class must be static.
 // `Scope` is a namespace or a class.
@@ -839,6 +1007,13 @@ struct detail::annotated_method {
         ::boost::openmethod::annotations::detail::unguided_method_for(         \
             ^^boost_openmethod_detail_explain_method_aux, #ID, ^^T),           \
         boost_openmethod_detail_explain_method_aux<T>>
+
+// From here on, a method declared with `BOOST_OPENMETHOD` takes a number, like
+// one declared as an annotated function: an overrider declared as an annotated
+// function sees only the methods that come before it.
+#undef BOOST_OPENMETHOD_DETAIL_METHOD_ATTRIBUTES
+#define BOOST_OPENMETHOD_DETAIL_METHOD_ATTRIBUTES                              \
+    [[= ::boost::openmethod::annotations::detail::next_numbered_method()]]
 
 #endif
 

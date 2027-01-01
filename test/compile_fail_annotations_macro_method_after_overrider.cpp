@@ -3,9 +3,9 @@
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
-// An overrider declared before a method that a macro declares.
+// An overrider that comes before a method that a macro declares.
 // Expected diagnostic, as a CMake regex (see CMakeLists.txt).
-// expected-error: the method is declared after the overrider
+// expected-error: the method is not defined before the overrider
 
 #include <boost/openmethod.hpp>
 #include <boost/openmethod/annotations.hpp>
@@ -14,7 +14,7 @@
 
 // Without reflection there is nothing to check; produce the expected
 // diagnostic so the test passes under any configuration.
-#error the method is declared after the overrider
+#error the method is not defined before the overrider
 
 #else
 
