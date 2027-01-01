@@ -52,12 +52,23 @@ these counterparts:
 
 - cpp:make_boost_intrusive_virtual[]
 
+`std::allocate_shared` allocates the object and its control block through an
+allocator instead of `::operator new`. Its counterpart takes the allocator as
+its first argument, and forwards the remaining ones to the constructor:
+
+- cpp:allocate_shared_virtual[]
+
+[source,c++]
+----
+include::example$snippets/smart_pointers.cpp[tag=allocate_shared_virtual,indent=0]
+----
+
 Since these functions create the object, they know its exact type with
 certainty. Thus they don't need to perform a hash table lookup to find the
 appropriate v-table; they simply read it from a static variable. As a
 consequence, they don't require `Class` to be polymorphic.
 
-The aliases and the `make_*` functions are aliased in `namespace
+The aliases and the factory functions are aliased in `namespace
 boost::openmethod::aliases`, making it convenient to import constructs that are
 likely to be used together.
 

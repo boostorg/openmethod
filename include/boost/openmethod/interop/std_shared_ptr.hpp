@@ -225,6 +225,7 @@ using shared_virtual_ptr = virtual_ptr<std::shared_ptr<Class>, Registry>;
 //! @par Example
 //! include:smart_pointers.cpp#make_shared_virtual
 //!
+//! @see @ref allocate_shared_virtual
 //! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
 template<class Class, class Registry = registry_affinity<Class>, typename... T>
 inline auto make_shared_virtual(T&&... args) {
@@ -232,7 +233,40 @@ inline auto make_shared_virtual(T&&... args) {
         std::make_shared<Class>(std::forward<T>(args)...));
 }
 
+//! Create a new object with an allocator, and return a `shared_virtual_ptr` to
+//! it.
+//!
+//! Create an object using `std::allocate_shared`, and return a @ref
+//! shared_virtual_ptr pointing to it. Since the exact class of the object is
+//! known, the `virtual_ptr` is created using @ref final_virtual_ptr.
+//!
+//! `Class` is _not_ required to be a polymorphic class.
+//!
+//! @tparam Class The class of the object to create.
+//! @tparam Registry A @ref registry.
+//! @tparam Alloc An allocator type, as required by `std::allocate_shared`.
+//! @tparam T Types of the arguments to pass to the constructor of `Class`.
+//! @param alloc The allocator used to allocate the object and its control
+//! block.
+//! @param args Arguments to pass to the constructor of `Class`.
+//! @return A `shared_virtual_ptr<Class, Registry>` pointing to a newly
+//! created object of type `Class`.
+//!
+//! @par Example
+//! include:smart_pointers.cpp#allocate_shared_virtual
+//!
+//! @see @ref make_shared_virtual
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
+template<
+    class Class, class Registry = registry_affinity<Class>, class Alloc,
+    typename... T>
+inline auto allocate_shared_virtual(const Alloc& alloc, T&&... args) {
+    return final_virtual_ptr<Registry>(
+        std::allocate_shared<Class>(alloc, std::forward<T>(args)...));
+}
+
 namespace aliases {
+using boost::openmethod::allocate_shared_virtual;
 using boost::openmethod::make_shared_virtual;
 using boost::openmethod::shared_virtual_ptr;
 } // namespace aliases

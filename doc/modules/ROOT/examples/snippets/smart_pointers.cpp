@@ -125,6 +125,20 @@ BOOST_AUTO_TEST_CASE(shared_ptr_examples) {
     }
 
     {
+        using namespace shared_vptr;
+        capture_cout cout;
+
+        // tag::allocate_shared_virtual[]
+        shared_virtual_ptr<Animal> animal =
+            allocate_shared_virtual<Dog>(std::allocator<Dog>());
+
+        std::cout << poke(animal) << "\n"; // bark
+        // end::allocate_shared_virtual[]
+
+        BOOST_TEST(cout.str() == "bark\n");
+    }
+
+    {
         // tag::shared_virtual_ptr_alias[]
         shared_virtual_ptr<Animal> animal = make_shared_virtual<Dog>();
         std::shared_ptr<Animal> owner = animal.pointer();
