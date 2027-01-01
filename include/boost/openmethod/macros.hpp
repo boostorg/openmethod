@@ -269,6 +269,13 @@ inline constexpr bool method_not_found = false;
     template<typename...>                                                      \
     struct BOOST_OPENMETHOD_OVERRIDERS(ID)
 
+// What BOOST_OPENMETHOD_DETAIL_LOCATE_METHOD derives from when no guide accepts
+// the arguments of the overrider: the class that reports the error. `T` is the
+// parameter of the template that derives from it. annotations.hpp redefines
+// this macro, to look first for a method declared as an annotated function.
+#define BOOST_OPENMETHOD_DETAIL_UNGUIDED_METHOD(ID)                            \
+    boost_openmethod_detail_explain_method_aux<T>
+
 #define BOOST_OPENMETHOD_DETAIL_LOCATE_METHOD(ID, PARAMETERS)                  \
     template<typename T, typename = void>                                      \
     struct boost_openmethod_detail_explain_method_aux {                        \
@@ -288,7 +295,7 @@ inline constexpr bool method_not_found = false;
             A...> {};                                                          \
     template<typename T, typename = void>                                      \
     struct boost_openmethod_detail_locate_method_aux :                         \
-        boost_openmethod_detail_explain_method_aux<T> {};                      \
+        BOOST_OPENMETHOD_DETAIL_UNGUIDED_METHOD(ID) {};                        \
     template<typename... A>                                                    \
     struct boost_openmethod_detail_locate_method_aux<                          \
         void(A...),                                                            \
