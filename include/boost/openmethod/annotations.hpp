@@ -53,6 +53,12 @@
 // types of its parameters (ADL). `override(^^ns, "poke")` looks in namespace
 // `ns` only. The parameters of the overrider then select the overload.
 //
+// As for a call, the method must be declared before the overrider. It is an
+// error if it is declared after it in the same file. The order of declarations
+// in different files cannot be told: an overrider in a header included before
+// the one that declares the method is accepted, unless it calls
+// `next_overrider`.
+//
 // An overrider cannot have the same name as the method: overload resolution
 // could select it in a call `poke(dog)`, and there would be no dispatch.
 //
@@ -97,7 +103,9 @@
 
 #if BOOST_OPENMETHOD_HAS_REFLECTION
 
+#include <cstdint>
 #include <meta>
+#include <source_location>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -129,13 +137,23 @@ inline constexpr openmethod::detail::method_annotation method{};
 struct override {
     std::meta::info scope; // null: look the name up
     const char* name;
+    // Where the annotation is.
+    const char* file;
+    std::uint_least32_t line;
+    std::uint_least32_t column;
 
-    consteval explicit override(std::string_view name) :
-        override(std::meta::info{}, name) {
+    consteval explicit override(
+        std::string_view name,
+        std::source_location where = std::source_location::current()) :
+        override(std::meta::info{}, name, where) {
     }
 
-    consteval override(std::meta::info scope, std::string_view name) :
-        scope(scope), name(std::define_static_string(name)) {
+    consteval override(
+        std::meta::info scope, std::string_view name,
+        std::source_location where = std::source_location::current()) :
+        scope(scope), name(std::define_static_string(name)),
+        file(std::define_static_string(std::string_view(where.file_name()))),
+        line(where.line()), column(where.column()) {
     }
 };
 
@@ -285,6 +303,9 @@ consteval auto accepted_types(std::meta::info method)
 struct namespace_methods {
     std::meta::info scope;
     std::vector<std::meta::info> methods;
+    // For each method, the member that declares it: the function, or the
+    // first alias that the macro declares.
+    std::vector<std::meta::info> declarations;
 };
 
 using method_cache = std::vector<namespace_methods>;
@@ -298,6 +319,7 @@ consteval auto methods_of(method_cache& cache, std::meta::info scope)
     }
 
     std::vector<std::meta::info> methods;
+    std::vector<std::meta::info> declarations;
     auto members = members_of(scope, std::meta::access_context::unchecked());
 
     // A loop on a pointer: this is evaluated at compile time, where the
@@ -307,16 +329,72 @@ consteval auto methods_of(method_cache& cache, std::meta::info scope)
         if (openmethod::detail::can_be_annotated(*member)) {
             if (openmethod::detail::is_annotated_method(*member)) {
                 methods.push_back(*member);
+                declarations.push_back(*member);
             }
         } else if (auto method = macro_method(*member, scope);
-                   method != std::meta::info{}) {
-            openmethod::detail::push_unique(methods, method);
+                   method != std::meta::info{} &&
+                   !openmethod::detail::contains(methods, method)) {
+            methods.push_back(method);
+            declarations.push_back(*member);
         }
     }
 
-    cache.push_back({scope, methods});
+    cache.push_back({scope, methods, declarations});
 
     return methods;
+}
+
+// True if `method` is declared after the annotation of `overrider`, which is
+// `target`. False if it is declared before it, and also if that cannot be
+// told: the two are compared only if they are in the same file.
+consteval auto is_declared_after(
+    std::meta::info method, std::meta::info overrider, const override& target,
+    method_cache& cache) -> bool {
+    auto declaration = method;
+
+    if (is_type(method)) {
+        auto scope = parent_of(template_arguments_of(method)[0]);
+        methods_of(cache, scope);
+
+        for (const auto& seen : cache) {
+            for (std::size_t i = 0; i != seen.methods.size(); ++i) {
+                if (seen.scope == scope && seen.methods[i] == method) {
+                    declaration = seen.declarations[i];
+                }
+            }
+        }
+    }
+
+    auto where = source_location_of(declaration);
+
+    if (std::string_view(where.file_name()) != target.file) {
+        return false;
+    }
+
+    if (where.line() != target.line ? where.line() < target.line
+                                    : where.column() <= target.column) {
+        return false;
+    }
+
+    // The location is that of the last declaration of the method. It may be
+    // declared before the overrider as well. The members of a namespace come
+    // in the order of their first declaration.
+    if (parent_of(declaration) != parent_of(overrider)) {
+        return true;
+    }
+
+    for (auto member : members_of(
+             parent_of(overrider), std::meta::access_context::unchecked())) {
+        if (member == declaration) {
+            return false;
+        }
+
+        if (member == overrider) {
+            return true;
+        }
+    }
+
+    return true;
 }
 
 consteval void append_methods(
@@ -536,6 +614,11 @@ consteval auto locate_method(std::meta::info function, method_cache& cache)
             function);
     case lookup_status::found:
         break;
+    }
+
+    if (is_declared_after(found.method, function, target, cache)) {
+        throw std::meta::exception(
+            "override: the method is declared after the overrider", function);
     }
 
     return found.method;

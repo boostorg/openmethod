@@ -296,6 +296,10 @@ struct Dog : Animal {};
     return method_of<>::fn(animal);
 }
 
+[[=method]] inline std::string bark(int i, virtual_ptr<Animal> animal) {
+    return method_of<>::fn(i, animal);
+}
+
 namespace enclosing {
 
 // Not a method: it hides nothing.
@@ -308,10 +312,6 @@ namespace inner {
 
 } // namespace inner
 } // namespace enclosing
-
-[[=method]] inline std::string bark(int i, virtual_ptr<Animal> animal) {
-    return method_of<>::fn(i, animal);
-}
 
 namespace enclosing::inner {
 
@@ -340,6 +340,73 @@ BOOST_AUTO_TEST_CASE(enclosing_namespaces) {
 }
 
 } // namespace lookup
+
+// A method is declared before its overriders. It can be declared again, or
+// defined, after them, and an overrider can be declared first as a friend,
+// before the method.
+namespace declaration_order {
+
+struct Animal {
+    virtual ~Animal() = default;
+};
+
+struct Dog : Animal {};
+
+struct Plant {
+    virtual ~Plant() = default;
+
+    friend std::string poke_(virtual_ptr<Plant>);
+};
+
+struct Rose : Plant {};
+
+[[=method]] inline std::string poke(virtual_ptr<Animal> animal) {
+    return method_of<>::fn(animal);
+}
+
+[[=override("poke")]] std::string poke_(virtual_ptr<Dog>) {
+    return "bark";
+}
+
+[[=method]] inline std::string poke(virtual_ptr<Plant> plant) {
+    return method_of<>::fn(plant);
+}
+
+[[=override("poke")]] std::string poke_(virtual_ptr<Rose>) {
+    return "prick";
+}
+
+[[=override("poke")]] std::string poke_(virtual_ptr<Plant>) {
+    return "rustle";
+}
+
+[[=method]] inline std::string feed(virtual_ptr<Animal> animal);
+
+[[=override("feed")]] std::string feed_(virtual_ptr<Dog>) {
+    return "bone";
+}
+
+inline std::string feed(virtual_ptr<Animal> animal) {
+    return method_of<>::fn(animal);
+}
+
+BOOST_OPENMETHOD_REGISTER(register_overriders<^^declaration_order>);
+BOOST_OPENMETHOD_CLASSES(Animal, Dog, Plant, Rose);
+
+BOOST_AUTO_TEST_CASE(methods_declared_before_overriders) {
+    boost::openmethod::initialize();
+
+    Dog dog;
+    Plant plant;
+    Rose rose;
+
+    BOOST_TEST(poke(dog) == "bark");
+    BOOST_TEST(poke(plant) == "rustle");
+    BOOST_TEST(poke(rose) == "prick");
+    BOOST_TEST(feed(dog) == "bone");
+}
+
+} // namespace declaration_order
 
 // A method in an inner namespace hides those of the same name further out: the
 // outer `poke` would be ambiguous with the inner one.

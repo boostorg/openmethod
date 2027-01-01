@@ -4,7 +4,8 @@
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
 
 // A better overload, declared after an overrider that calls
-// next_overrider.
+// next_overrider, in another file: the order of declarations in different
+// files cannot be told, so the overrider is not refused for coming first.
 // Expected diagnostic, as a CMake regex (see CMakeLists.txt).
 // expected-error: a method declared after the overrider matches it better
 
@@ -22,22 +23,36 @@
 using namespace boost::openmethod::annotations;
 using boost::openmethod::virtual_ptr;
 
+namespace zoo {
+
 struct Animal { virtual ~Animal() = default; };
 struct Dog : Animal {};
-
-namespace app {
 
 [[=method]] inline void poke(virtual_ptr<Animal> animal, long i) {
     method_of<>::fn(animal, i);
 }
 
-[[=override("poke")]] void poke_(virtual_ptr<Dog> dog, int i) {
+} // namespace zoo
+
+namespace app {
+
+[[=override("poke")]] void poke_(virtual_ptr<zoo::Dog> dog, int i) {
     next_overrider(dog, i);
 }
+
+} // namespace app
+
+// Stands for a header included here.
+#line 1 "late_overload.hpp"
+namespace zoo {
 
 [[=method]] inline void poke(virtual_ptr<Animal> animal, int i) {
     method_of<>::fn(animal, i);
 }
+
+} // namespace zoo
+
+namespace app {
 
 BOOST_OPENMETHOD_REGISTER(register_overriders<^^app>);
 
