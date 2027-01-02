@@ -200,7 +200,13 @@ mrdocs.register_transform("include", function(ctx)
     local root = dirname(ctx.config.config) .. "/" .. (ctx.params.root or ".")
     local lang = ctx.params.lang or "cpp"
 
-    for _, symbol in ipairs(ctx.corpus.symbols) do
+    -- `ctx.corpus` is the set of symbols itself, and `pairs` is the only way
+    -- to walk it: the proxy has neither `__len` nor an integer `__index`, so
+    -- `#ctx.corpus` raises and `ctx.corpus[1]` is nil (`ctx.corpus.size` is
+    -- the count). It was `ctx.corpus.symbols`, a plain array, until MrDocs
+    -- cead1783 (release 2026.11.10) folded the symbols into the context's
+    -- corpus field; that rename is boostorg/openmethod#172.
+    for _, symbol in pairs(ctx.corpus) do
         local document = symbol.doc and symbol.doc.document
 
         if document and #document > 0 then
