@@ -141,7 +141,7 @@ check_cxx_source_runs("${BOOST_OPENMETHOD_HAS_BMI2_SOURCE}" BOOST_OPENMETHOD_HAS
 unset(CMAKE_REQUIRED_FLAGS)
 unset(CMAKE_REQUIRED_INCLUDES)
 
-file(GLOB test_cpp_files "test_*.cpp")
+file(GLOB test_cpp_files "test_*.cpp" "experimental/test_*.cpp")
 
 foreach(test_cpp ${test_cpp_files})
     get_filename_component(test ${test_cpp} NAME_WE)
@@ -258,6 +258,7 @@ endfunction()
 # so the messages it quotes cannot drift from the ones the library emits.
 file(GLOB compile_fail_cpp_files
     "compile_fail_*.cpp"
+    "experimental/compile_fail_*.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../doc/modules/ROOT/examples/troubleshooting/compile_fail_*.cpp")
 
 foreach(compile_fail_cpp ${compile_fail_cpp_files})
